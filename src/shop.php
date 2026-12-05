@@ -28,10 +28,50 @@ else {
 	$userid = $_SESSION["userid"];
 }
 
+if (!empty($_GET["message"])) {
+	$message = $_GET["message"];
+}
+
+$isPost = $_SERVER['REQUEST_METHOD'] === 'POST';
+if ($isPost) {
+	// Reserve/purchase/return/release/copy change data, so they are only
+	// accepted as CSRF-protected POSTs.
+	requireCSRF();
+}
+
+// --- Authorization: runs before any action, for GET and POST alike ---
+// The current user may only see or act on the list of someone who has
+// approved them as a shopper.
+$shopfor = (int) ($isPost ? ($_POST["shopfor"] ?? 0) : ($_GET["shopfor"] ?? 0));
+if ($shopfor == $userid) {
+	echo "Nice try! (You can't shop for yourself.)";
+	exit;
+}
+$stmt = $smarty->dbh()->prepare("SELECT * FROM {$opt["table_prefix"]}shoppers WHERE shopper = ? AND mayshopfor = ? AND pending = 0");
+$stmt->bindParam(1, $userid, PDO::PARAM_INT);
+$stmt->bindParam(2, $shopfor, PDO::PARAM_INT);
+$stmt->execute();
+if (!($stmt->fetch())) {
+	echo "Nice try! (You can't shop for someone who hasn't approved it.)";
+	exit;
+}
+
 $action = "";
-if (!empty($_GET["action"])) {
-	$action = $_GET["action"];
-	$itemid = (int) $_GET["itemid"];
+if ($isPost) {
+	$action = $_POST["action"] ?? "";
+	$itemid = (int) ($_POST["itemid"] ?? 0);
+
+	// The item must be on the list of the person we're authorized to shop for;
+	// otherwise any item in the system could be reserved or copied by id.
+	$stmt = $smarty->dbh()->prepare("SELECT userid FROM {$opt["table_prefix"]}items WHERE itemid = ?");
+	$stmt->bindParam(1, $itemid, PDO::PARAM_INT);
+	$stmt->execute();
+	$row = $stmt->fetch();
+	if (!$row || (int) $row["userid"] !== $shopfor) {
+		echo "Nice try! (That item isn't on this person's list.)";
+		exit;
+	}
+
 	if ($action == "reserve") {
 		adjustAllocQuantity($itemid,$userid,0,+1, $smarty->dbh(), $smarty->opt());
 	}
@@ -82,19 +122,13 @@ if (!empty($_GET["action"])) {
 			$message = "Added '" . $desc . "' to your gift list.";
 		}
 	}
-}
 
-$shopfor = (int) $_GET["shopfor"];
-if ($shopfor == $userid) {
-	echo "Nice try! (You can't shop for yourself.)";
-	exit;
-}
-$stmt = $smarty->dbh()->prepare("SELECT * FROM {$opt["table_prefix"]}shoppers WHERE shopper = ? AND mayshopfor = ? AND pending = 0");
-$stmt->bindParam(1, $userid, PDO::PARAM_INT);
-$stmt->bindParam(2, $shopfor, PDO::PARAM_INT);
-$stmt->execute();
-if (!($stmt->fetch())) {
-	echo "Nice try! (You can't shop for someone who hasn't approved it.)";
+	// Post/Redirect/Get so refreshing the page doesn't repeat the action.
+	$redirect = "shop.php?shopfor=" . $shopfor;
+	if (isset($message)) {
+		$redirect .= "&message=" . urlencode($message);
+	}
+	header("Location: " . getFullPath($redirect));
 	exit;
 }
 

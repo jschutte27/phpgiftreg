@@ -19,6 +19,7 @@ Foundation, Inc., 59 Temple Place, Suite 330, Boston, MA  02111-1307  USA
 <head>
 	<title>Gift Registry - Manage Categories</title>
 	<meta name="viewport" content="width=device-width, initial-scale=1.0">
+	<meta name="csrf-token" content="{$csrf_token}">
 	<link href="bootstrap/css/bootstrap.min.css" rel="stylesheet">
 	<link href="bootstrap/css/bootstrap-responsive.css" rel="stylesheet">
 	<script src="https://ajax.googleapis.com/ajax/libs/jquery/3.7.1/jquery.min.js"></script>
@@ -55,7 +56,7 @@ Foundation, Inc., 59 Temple Place, Suite 330, Boston, MA  02111-1307  USA
 		{if isset($message)}
 			<div class="row">
 				<div class="span12">
-					<div class="alert alert-block">{$message|escape:'htmlall'}</div>
+					<div class="alert alert-block">{$message}</div>
 				</div>
 			</div>
 		{/if}
@@ -86,11 +87,11 @@ Foundation, Inc., 59 Temple Place, Suite 330, Boston, MA  02111-1307  USA
 						<tbody>
 							{foreach from=$categories item=row}
 								<tr>
-									<td>{$row.category|escape:'htmlall'}</td>
+									<td>{$row.category}</td>
 									<td>{$row.itemsin}</td>
 									<td>
 										<a href="categories.php?action=edit&categoryid={$row.categoryid}#catform"><img src="images/pencil.png" border="0" title="Edit Category" alt="Edit Category" /></a>
-										<a href="categories.php?action=delete&categoryid={$row.categoryid}"><img src="images/bin.png" border="0" title="Delete Category" alt="Delete Category" /></a>
+										<a data-method="post" href="categories.php?action=delete&categoryid={$row.categoryid}"><img src="images/bin.png" border="0" title="Delete Category" alt="Delete Category" /></a>
 									</td>
 								</tr>
 							{/foreach}
@@ -104,7 +105,8 @@ Foundation, Inc., 59 Temple Place, Suite 330, Boston, MA  02111-1307  USA
 		<a name="catform">
 		<div class="row">
 			<div class="span12">
-				<form name="categoryform" id="categoryform" method="get" action="categories.php" class="well form-horizontal">
+				<form name="categoryform" id="categoryform" method="post" action="categories.php" class="well form-horizontal">
+					<input type="hidden" name="csrf_token" value="{$csrf_token}">
 					{if isset($action)}
 						{if $action == "edit" || (isset($haserror) && $action == "update")}
 							<input type="hidden" name="categoryid" value="{$categoryid}">
@@ -114,13 +116,13 @@ Foundation, Inc., 59 Temple Place, Suite 330, Boston, MA  02111-1307  USA
 						{/if}
 					{/if}
 					<fieldset>
-						<legend>{if $action == "edit"}Edit Category '{$category|escape:'htmlall'}'{else}Add Category{/if}</legend>
+						<legend>{if $action == "edit"}Edit Category '{$category}'{else}Add Category{/if}</legend>
 						<div class="control-group {if isset($category_error)}warning{/if}">
 							<label class="control-label" for="category">Category name</label>
 							<div class="controls">
-								<input id="category" name="category" type="text" class="input-xlarge" value="{$category|escape:'htmlall'}" maxlength="255">
+								<input id="category" name="category" type="text" class="input-xlarge" value="{$category}" maxlength="255">
 								{if isset($category_error)}
-									<span class="help-inline">{$category_error|escape:'htmlall'}</span>
+									<span class="help-inline">{$category_error}</span>
 								{/if}
 							</div>
 						</div>

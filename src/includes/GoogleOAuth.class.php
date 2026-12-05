@@ -35,10 +35,29 @@ class GoogleOAuth {
     }
     
     /**
-     * Get the Google OAuth authorization URL
+     * Get the Google OAuth authorization URL.
+     *
+     * Generates a random `state` value, stores it in the session and sends it
+     * to Google; the callback must get the same value back (see
+     * isValidState()). This stops an attacker from logging a victim into the
+     * attacker's account with a forged callback link (login CSRF).
+     * The session must already be started.
      */
     public function getAuthUrl() {
+        $state = bin2hex(random_bytes(32));
+        $_SESSION['oauth_state'] = $state;
+        $this->client->setState($state);
         return $this->client->createAuthUrl();
+    }
+
+    /**
+     * Check the `state` returned to the callback against the one stored in the
+     * session. The stored value is single-use.
+     */
+    public static function isValidState($state) {
+        $expected = $_SESSION['oauth_state'] ?? '';
+        unset($_SESSION['oauth_state']);
+        return is_string($state) && $expected !== '' && hash_equals($expected, $state);
     }
     
     /**
@@ -79,6 +98,13 @@ class GoogleOAuth {
             return $user;
         }
         
+        // Only trust the e-mail address for linking to (or creating) an account
+        // if Google says it has been verified; otherwise anyone could claim an
+        // existing user's address and take over their account.
+        if (empty($userInfo['verified_email'])) {
+            throw new Exception("Your Google account's e-mail address is not verified.");
+        }
+
         // Try to find existing user by email
         $stmt = $dbh->prepare("SELECT * FROM {$opt['table_prefix']}users WHERE email = ? AND approved = 1");
         $stmt->bindParam(1, $userInfo['email'], PDO::PARAM_STR);

@@ -18,33 +18,26 @@
 require_once(dirname(__FILE__) . "/includes/funcLib.php");
 require_once(dirname(__FILE__) . "/includes/MySmarty.class.php");
 
+$smarty = new MySmarty();
+$opt = $smarty->opt();
+
+// Start secure session with proper configuration. This must happen before the
+// Google auth URL is built, because that stores the OAuth state in the session.
+startSecureSession($opt);
+
 // Include Google OAuth if available
 $googleOAuthAvailable = false;
 $googleAuthUrl = '';
-if (file_exists(dirname(__FILE__) . "/vendor/autoload.php") && 
-    file_exists(dirname(__FILE__) . "/includes/GoogleOAuth.class.php")) {
+if ($opt['google_oauth_enabled'] && file_exists(dirname(__FILE__) . "/includes/GoogleOAuth.class.php")) {
     try {
-        require_once(dirname(__FILE__) . "/vendor/autoload.php");
         require_once(dirname(__FILE__) . "/includes/GoogleOAuth.class.php");
-        
-        $smarty = new MySmarty();
-        $opt = $smarty->opt();
-        
-        if ($opt['google_oauth_enabled']) {
-            $googleOAuth = new GoogleOAuth($opt);
-            $googleOAuthAvailable = true;
-            $googleAuthUrl = $googleOAuth->getAuthUrl();
-        }
+        $googleOAuth = new GoogleOAuth($opt);
+        $googleOAuthAvailable = true;
+        $googleAuthUrl = $googleOAuth->getAuthUrl();
     } catch (Exception $e) {
         error_log("Google OAuth initialization error: " . $e->getMessage());
     }
-} else {
-    $smarty = new MySmarty();
-    $opt = $smarty->opt();
 }
-
-// Start secure session with proper configuration
-startSecureSession($opt);
 
 if (isset($_GET["action"]) && $_GET["action"] == "logout") {
     // Clear all session variables
@@ -66,53 +59,51 @@ if (isset($_GET["action"]) && $_GET["action"] == "logout") {
 
 // --- Handle Login Attempt (POST) ---
 if (!empty($_POST["username"])) {
-	error_log("Login: Processing login attempt for username: " . $_POST["username"]);
 	$username = $_POST["username"];
 	// Note: Password is read directly from $_POST, which is okay before hashing, but handle with care.
 	$password = $_POST["password"];
 	
 	$loginError = "";
-	
-	try {
+
+	// Brute-force protection: at most 5 failed logins per username per client
+	// IP in 15 minutes. Keyed on both so one attacker can't lock a user out
+	// from everywhere. (Behind a reverse proxy REMOTE_ADDR is the proxy, so
+	// this effectively becomes per-username.)
+	$rateKey = "login:" . ($_SERVER['REMOTE_ADDR'] ?? '') . ":" . strtolower($username);
+	$rateLimited = isRateLimited($rateKey, 5, 900);
+
+	if ($rateLimited) {
+		$loginError = "Too many failed login attempts. Please wait 15 minutes and try again.";
+		logSecurityEvent('LOGIN_RATE_LIMITED', 'username=' . $username, 'WARNING');
+	}
+	else try {
 		// Query to find user by username and password hash, and check if approved
 		$stmt = $smarty->dbh()->prepare("SELECT userid, fullname, admin, password FROM {$opt["table_prefix"]}users WHERE username = ? AND approved = 1");
 		$stmt->bindParam(1, $username, PDO::PARAM_STR); // Bind username
 
 		$stmt->execute();
 		if ($row = $stmt->fetch()) {
-			// Debug: Log successful user lookup
-			error_log("Login: Found user '$username' with ID: " . $row["userid"]);
 			
 			if (password_verify($password,$row["password"])) {
-				// Debug: Log successful password verification
-				error_log("Login: Password verified for user '$username'");
 				
 				// Session is already started by startSecureSession() call at top of file
 				// Regenerate session ID to prevent session fixation attacks
 				session_regenerate_id(true);
+				unset($_SESSION["csrf_token"]); // issue a fresh CSRF token for the new login
 				$_SESSION["userid"] = $row["userid"];
 				$_SESSION["fullname"] = $row["fullname"];
 				$_SESSION["admin"] = $row["admin"];
 				$_SESSION["login_time"] = time();
-			
-				// Debug: Log session creation
-				error_log("Login: Session created for user '$username', redirecting to index.php");
-				error_log("Login: Session ID: " . session_id());
-				error_log("Login: Session data: " . print_r($_SESSION, true));
-				
+				clearRateLimit($rateKey);
+
 				$redirectUrl = getFullPath("index.php");
-				error_log("Login: Redirect URL: " . $redirectUrl);
 				
 				header("Location: " . $redirectUrl);
 				exit;
 			} else {
-				// Debug: Log password verification failure
-				error_log("Login: Password verification failed for user '$username'");
 				$loginError = "Invalid username or password.";
 			}
 		} else {
-			// Debug: Log user not found
-			error_log("Login: User '$username' not found or not approved");
 			$loginError = "Invalid username or password.";
 		}
 	}
@@ -121,9 +112,14 @@ if (!empty($_POST["username"])) {
 		$loginError = "Login system temporarily unavailable. Please try again later.";
 	}
 
+	if (!$rateLimited) {
+		// Count the failure, and log it (never the password) so brute forcing shows up.
+		recordRateLimitAttempt($rateKey, 900);
+		logSecurityEvent('LOGIN_FAILED', 'username=' . $username, 'WARNING');
+	}
+
 	// If login failed, re-display the login form with the entered username
-	error_log("Login: Login failed for username: " . $username . " - Error: " . $loginError);
-	$smarty->assign('username', sanitizeOutput($username));
+	$smarty->assign('username', $username);
 	$smarty->assign('login_error', $loginError);
 	$smarty->assign('google_oauth_available', $googleOAuthAvailable);
 	$smarty->assign('google_auth_url', $googleAuthUrl);
@@ -146,7 +142,7 @@ else {
 			case 'oauth_error':
 			case 'oauth_failed':
 				$details = isset($_GET['details']) ? $_GET['details'] : '';
-				$oauthError = 'Google login failed. ' . sanitizeOutput($details);
+				$oauthError = 'Google login failed. ' . $details;
 				break;
 			case 'invalid_request':
 				$oauthError = 'Invalid login request.';

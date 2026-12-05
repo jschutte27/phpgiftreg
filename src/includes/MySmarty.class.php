@@ -1,15 +1,21 @@
 <?php
 
-define('SMARTY_DIR', dirname(__FILE__) . "/smarty-4.5.6/libs/");
-require_once(SMARTY_DIR . "Smarty.class.php");
+require_once(dirname(__FILE__) . "/../vendor/autoload.php");
 require_once(dirname(__FILE__) . "/config.php");
+require_once(dirname(__FILE__) . "/funcLib.php");
+
+use Smarty\Smarty;
 
 class MySmarty extends Smarty {
 	public function __construct() {
 		parent::__construct();
 
 		date_default_timezone_set("GMT+0");
-		
+
+		// HTML-escape every {$variable} by default. Templates that must emit
+		// trusted markup (e.g. admin-defined rank HTML) opt out with `nofilter`.
+		$this->escape_html = true;
+
 		// Register the getFullPath function as a Smarty modifier/function
 		$this->registerPlugin('function', 'getFullPath', [$this, 'getFullPathPlugin']);
 	}
@@ -33,9 +39,11 @@ class MySmarty extends Smarty {
 	public function display($template = NULL, $cache_id = NULL, $compile_id = NULL, $parent = NULL) {
 		parent::assign('isadmin', isset($_SESSION['admin']) ? $_SESSION['admin'] : false);
 		parent::assign('opt', $this->opt());
+		// Every page gets the session's CSRF token for its forms and POST links.
+		parent::assign('csrf_token', getCSRFToken());
 		parent::display($template, $cache_id, $compile_id);
 	}
-	
+
 	/**
 	 * Smarty plugin wrapper for getFullPath function
 	 */
@@ -44,9 +52,6 @@ class MySmarty extends Smarty {
 			trigger_error("getFullPath: missing 'url' parameter", E_USER_WARNING);
 			return '';
 		}
-		
-		// Import the global getFullPath function
-		require_once(dirname(__FILE__) . "/funcLib.php");
 		return getFullPath($params['url']);
 	}
 }

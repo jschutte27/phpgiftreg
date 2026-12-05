@@ -39,14 +39,13 @@ if (!empty($_GET["message"])) {
     $message = $_GET["message"];
 }
 
-$action = isset($_GET["action"]) ? $_GET["action"] : "";
-// Note: Using GET for actions that modify data (delete, insert, update) is insecure.
-// These actions should ideally use POST requests.
+// Changes arrive as CSRF-protected POSTs; GET only lists categories or shows the edit form.
+[$action, $input] = getActionRequest();
 
 // --- Data Validation for Insert/Update Actions ---
 if ($action == "insert" || $action == "update") {
 	/* validate the data. */
-	$category = trim($_GET["category"]); // Get category name from GET
+	$category = trim($input["category"]); // Get category name from GET
 		
 	$haserror = false;
 	if ($category == "") {
@@ -60,11 +59,11 @@ if ($action == "delete") {
 	/* first, NULL all category FKs for items that use this category. */
 	$stmt = $smarty->dbh()->prepare("UPDATE {$opt["table_prefix"]}items SET category = NULL WHERE category = ?");
 	// Unlink items from the category being deleted
-	$stmt->bindValue(1, (int) $_GET["categoryid"], PDO::PARAM_INT);
+	$stmt->bindValue(1, (int) $input["categoryid"], PDO::PARAM_INT);
 	$stmt->execute();
 
 	$stmt = $smarty->dbh()->prepare("DELETE FROM {$opt["table_prefix"]}categories WHERE categoryid = ?");
-	$stmt->bindValue(1, (int) $_GET["categoryid"], PDO::PARAM_INT);
+	$stmt->bindValue(1, (int) $input["categoryid"], PDO::PARAM_INT);
 	$stmt->execute();
 	
 	header("Location: " . getFullPath("categories.php?message=Category+deleted."));
@@ -73,7 +72,7 @@ if ($action == "delete") {
 // --- Handle Edit Category Action (Fetch Data) ---
 else if ($action == "edit") {
 	$stmt = $smarty->dbh()->prepare("SELECT category FROM {$opt["table_prefix"]}categories WHERE categoryid = ?");
-	$stmt->bindValue(1, (int) $_GET["categoryid"], PDO::PARAM_INT);
+	$stmt->bindValue(1, (int) $input["categoryid"], PDO::PARAM_INT);
 	$stmt->execute();
 	// Fetch category name for editing
 	if ($row = $stmt->fetch()) {
@@ -102,7 +101,7 @@ else if ($action == "update") {
 					"SET category = ? " .
 					"WHERE categoryid = ?");
 		$stmt->bindParam(1, $category, PDO::PARAM_STR);
-		$stmt->bindValue(2, (int) $_GET["categoryid"], PDO::PARAM_INT);
+		$stmt->bindValue(2, (int) $input["categoryid"], PDO::PARAM_INT);
 		$stmt->execute();
 		
 		header("Location: " . getFullPath("categories.php?message=Category+updated."));
@@ -133,8 +132,8 @@ if (isset($action)) {
 	$smarty->assign('action', $action);
 }
 $smarty->assign('categories', $categories);
-if (isset($_GET["categoryid"])) {
-	$smarty->assign('categoryid', (int) $_GET["categoryid"]);
+if (isset($input["categoryid"])) {
+	$smarty->assign('categoryid', (int) $input["categoryid"]);
 }
 if (isset($message)) {
 	$smarty->assign('message', $message);

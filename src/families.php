@@ -35,12 +35,13 @@ if (!empty($_GET["message"])) {
     $message = $_GET["message"];
 }
 
-$action = empty($_GET["action"]) ? "" : $_GET["action"];
+// Changes arrive as CSRF-protected POSTs; GET only lists families or shows the edit form.
+[$action, $input] = getActionRequest();
 
 // Initialize variables with defaults
 $familyid = NULL;
-if (!empty($_GET["familyid"]))
-	$familyid = (int) $_GET["familyid"];
+if (!empty($input["familyid"]))
+	$familyid = (int) $input["familyid"];
 
 // Initialize other variables
 $haserror = false;
@@ -49,7 +50,7 @@ $familyname_error = "";
 
 if ($action == "insert" || $action == "update") {
 	/* validate the data. */
-	$familyname = trim($_GET["familyname"]);
+	$familyname = trim($input["familyname"]);
 		
 	$haserror = false;
 	if ($familyname == "") {
@@ -129,7 +130,7 @@ else if ($action == "update") {
 	}
 }
 else if ($action == "members") {
-	$members = isset($_GET["members"]) ? $_GET["members"] : array();
+	$members = isset($input["members"]) ? $input["members"] : array();
 	try {
 		/* first, delete all memberships for this family. */
 		$stmt = $smarty->dbh()->prepare("DELETE FROM {$opt["table_prefix"]}memberships WHERE familyid = ?");

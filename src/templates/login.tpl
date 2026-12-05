@@ -59,7 +59,7 @@ Foundation, Inc., 59 Temple Place, Suite 330, Boston, MA  02111-1307  USA
 		<form name="loginform" id="loginform" method="post" action="login.php" class="well form-horizontal">
 			<fieldset>
 				{if isset($login_error)}
-					<div class="alert alert-error">Bad login.</div>
+					<div class="alert alert-error">{$login_error}</div>
 				{/if}
 				{if isset($oauth_error) && $oauth_error}
 					<div class="alert alert-error">{$oauth_error}</div>

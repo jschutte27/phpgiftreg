@@ -31,8 +31,15 @@ else {
 	$userid = $_SESSION["userid"]; // Get the logged-in user's ID
 }
 
-$action = (!empty($_GET["action"]) ? $_GET["action"] : "");
-$itemid = (int) $_GET["itemid"];
+// Marking an item received deletes or changes it, so that only happens on a
+// CSRF-protected POST. A GET just shows the quantity form.
+$isPost = $_SERVER['REQUEST_METHOD'] === 'POST';
+if ($isPost) {
+	requireCSRF();
+}
+$input = $isPost ? $_POST : $_GET;
+$action = $isPost ? ($_POST["action"] ?? "") : "";
+$itemid = (int) ($input["itemid"] ?? 0);
 
 // get details. is it our item? is this a single-quantity item?
 // --- Check Item Ownership and Fetch Quantity ---
@@ -54,6 +61,10 @@ try {
 
 	// --- Handle Single Quantity Item ---
 	if ($quantity == 1) {
+		if (!$isPost) {
+			http_response_code(405);
+			die("That action must be submitted from the application's own pages.");
+		}
 		/* just delete the alloc and the item and get out.
 			yes, it's possible the item was RESERVED, not PURCHASED. */
 		deleteImageForItem($itemid, $smarty->dbh(), $smarty->opt()); // Delete associated image file
@@ -75,11 +86,11 @@ try {
 	else if ($action == "receive") {
 		// $actual will be a negative number, so let's flip it.
 		// Adjust allocated quantity (bought first)
-		$actual = -adjustAllocQuantity($itemid, (int) $_GET["buyer"], 1, -1 * (int) $_GET["quantity"], $smarty->dbh(), $smarty->opt());
+		$actual = -adjustAllocQuantity($itemid, (int) $_POST["buyer"], 1, -1 * (int) $_POST["quantity"], $smarty->dbh(), $smarty->opt());
 	
-		if ($actual < (int) $_GET["quantity"]) {
+		if ($actual < (int) $_POST["quantity"]) {
 			// If not enough were bought, adjust reserved quantity
-			$actual += -adjustAllocQuantity($itemid,(int) $_GET["buyer"],0,-1 * ((int) $_GET["quantity"] - $actual), $smarty->dbh(), $smarty->opt());
+			$actual += -adjustAllocQuantity($itemid,(int) $_POST["buyer"],0,-1 * ((int) $_POST["quantity"] - $actual), $smarty->dbh(), $smarty->opt());
 		}
 	
 		if ($actual == $quantity) {

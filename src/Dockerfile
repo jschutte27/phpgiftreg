@@ -20,6 +20,19 @@ RUN composer install --no-dev --optimize-autoloader --no-scripts
 # Copy the rest of the application files
 COPY . /var/www/html/
 
-# Create necessary directories and set permissions
-RUN mkdir -p /var/www/html/item_images /var/www/html/cache /var/www/html/configs
-RUN chmod 777 /var/www/html/item_images /var/www/html/cache /var/www/html/configs
+# Block web access to internal files/directories and PHP execution in uploads
+COPY docker/apache-giftreg.conf /etc/apache2/conf-available/giftreg.conf
+RUN a2enconf giftreg
+
+# Entrypoint: optionally trusts a reverse proxy's client-IP header
+# (TRUSTED_PROXIES / REMOTE_IP_HEADER), then runs apache2-foreground.
+# sed strips CRLF in case the file was checked out on Windows.
+COPY docker/start.sh /usr/local/bin/giftreg-start
+RUN sed -i 's/\r$//' /usr/local/bin/giftreg-start && chmod 755 /usr/local/bin/giftreg-start
+CMD ["giftreg-start"]
+
+# Create the directories the app writes to, owned by the Apache user
+# (instead of world-writable)
+RUN mkdir -p item_images templates_c cache configs \
+    && chown www-data:www-data item_images templates_c cache configs \
+    && chmod 755 item_images templates_c cache configs

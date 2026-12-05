@@ -20,6 +20,14 @@ function getGlobalOptions() {
 		*/
 		"pdo_connection_string" => $_ENV['DB_CONNECTION_STRING'] ?? "mysql:host=mysql;dbname=giftreg",
 
+		/* The public URL of this installation, e.g. "https://gifts.example.com" or
+			"https://example.com/giftreg" (no trailing slash needed).
+			REQUIRED for any e-mail that contains a link (password resets, new
+			account notices): those links are never built from the request's Host
+			headers, because an attacker can forge them.
+		*/
+		"base_url" => $_ENV['BASE_URL'] ?? "",
+
 		/* The database username and password. */
 		"pdo_username" => $_ENV['DB_USERNAME'] ?? "giftreg",
 		"pdo_password" => $_ENV['DB_PASSWORD'] ?? "also_giftreg",

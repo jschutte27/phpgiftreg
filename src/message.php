@@ -31,20 +31,20 @@ else {
 	$userid = $_SESSION["userid"]; // Get the logged-in user's ID from the session
 }
 
-$action = empty($_GET["action"]) ? "" : $_GET["action"];
+// --- Handle Send Message Action (CSRF-protected POST only) ---
+if ($_SERVER['REQUEST_METHOD'] === 'POST') {
+	requireCSRF();
+	if (($_POST["action"] ?? "") == "send") {
+		$msg = $_POST["msg"] ?? "";
+		$recipients = (array) ($_POST["recipients"] ?? array());
 
-// --- Handle Send Message Action ---
-if ($action == "send") {
-	// Note: This action uses GET for message content and recipients.
-	// This is insecure and has limitations on message length. Should use POST.
-	$msg = $_GET["msg"];
+		// Loop through selected recipients and send the message
+		foreach ($recipients as $recipient)
+			sendMessage($userid, (int) $recipient, $msg, $smarty->dbh(), $smarty->opt());
 
-	// Loop through selected recipients and send the message
-	for ($i = 0; $i < count($_GET["recipients"]); $i++)
-		sendMessage($userid, (int) $_GET["recipients"][$i], $msg, $smarty->dbh(), $smarty->opt()); // Call helper function to send message
-		
-	header("Location: " . getFullPath("index.php?message=Your+message+has+been+sent+to+" . count($_GET["recipients"]) . "+recipient(s)."));
-	exit;
+		header("Location: " . getFullPath("index.php?message=Your+message+has+been+sent+to+" . count($recipients) . "+recipient(s)."));
+		exit;
+	}
 }
 
 try {

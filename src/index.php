@@ -24,15 +24,11 @@ $opt = $smarty->opt(); // Get application options from Smarty instance
 
 // Start secure session with proper configuration
 startSecureSession($opt);
-error_log("Index: Session started. Session ID: " . session_id());
-error_log("Index: Session data: " . print_r($_SESSION, true));
 if (!isset($_SESSION["userid"])) {
-	error_log("Index: No userid in session, redirecting to login");
 	header("Location: " . getFullPath("login.php"));
 	exit;
 }
 else {
-	error_log("Index: Session valid for user ID: " . $_SESSION["userid"]);
 	$userid = $_SESSION["userid"]; // Get the logged-in user's ID
 }
 
@@ -53,42 +49,59 @@ else {
 	$offset = 0;
 }
 
-// Note: Using GET for actions that modify data (ack, approve, decline, request, cancel, subscribe, unsubscribe) is insecure.
-// These actions should ideally use POST requests.
-// --- Handle Various Actions from GET Parameters ---
-if (!empty($_GET["action"])) {
-	$action = $_GET["action"];
+// --- Handle quick actions (ack, approve, decline, request, cancel, subscribe, unsubscribe) ---
+// These change data, so they are only accepted as CSRF-protected POSTs.
+if ($_SERVER['REQUEST_METHOD'] === 'POST') {
+	requireCSRF();
+}
+if ($_SERVER['REQUEST_METHOD'] === 'POST' && !empty($_POST["action"])) {
+	$action = $_POST["action"];
 	if ($action == "ack") {
 		// Mark a message as read
 		$stmt = $smarty->dbh()->prepare("UPDATE {$opt["table_prefix"]}messages SET isread = 1 WHERE messageid = ?");
-		$stmt->bindValue(1, (int) $_GET["messageid"], PDO::PARAM_INT);
+		$stmt->bindValue(1, (int) $_POST["messageid"], PDO::PARAM_INT);
 		$stmt->execute();
 	}
 	else if ($action == "approve") {
 		// Approve a request to shop for the current user
 		$stmt = $smarty->dbh()->prepare("UPDATE {$opt["table_prefix"]}shoppers SET pending = 0 WHERE shopper = ? AND mayshopfor = ?");
-		$stmt->bindValue(1, (int) $_GET["shopper"], PDO::PARAM_INT);
+		$stmt->bindValue(1, (int) $_POST["shopper"], PDO::PARAM_INT);
 		$stmt->bindParam(2, $userid, PDO::PARAM_INT);
 		$stmt->execute();
-		sendMessage($userid,(int) $_GET["shopper"],$_SESSION["fullname"] . " has approved your request to shop for him/her.", $smarty->dbh(), $smarty->opt());
+		sendMessage($userid,(int) $_POST["shopper"],$_SESSION["fullname"] . " has approved your request to shop for him/her.", $smarty->dbh(), $smarty->opt());
 	}
 	// Note: Execution continues after sendMessage, should ideally redirect/exit.
 	else if ($action == "decline") {
 		// Decline a request to shop for the current user
 		$stmt = $smarty->dbh()->prepare("DELETE FROM {$opt["table_prefix"]}shoppers WHERE shopper = ? AND mayshopfor = ?"); 
-		$stmt->bindValue(1, (int) $_GET["shopper"], PDO::PARAM_INT);
+		$stmt->bindValue(1, (int) $_POST["shopper"], PDO::PARAM_INT);
 		$stmt->bindParam(2, $userid, PDO::PARAM_INT);
 		$stmt->execute();
-		sendMessage($userid,(int) $_GET["shopper"],$_SESSION["fullname"] . " has declined your request to shop for him/her.", $smarty->dbh(), $smarty->opt());
+		sendMessage($userid,(int) $_POST["shopper"],$_SESSION["fullname"] . " has declined your request to shop for him/her.", $smarty->dbh(), $smarty->opt());
 	}
 	else if ($action == "request") {
+		// You may only ask to shop for another approved member of one of your
+		// families (the same people listed under "People I'm not shopping for").
+		// Without this, any user id could be requested, which with
+		// SHOP_REQUIRES_APPROVAL=0 grants instant access to anyone's list.
+		$stmt = $smarty->dbh()->prepare("SELECT 1 FROM {$opt["table_prefix"]}memberships mine " .
+				"INNER JOIN {$opt["table_prefix"]}memberships theirs ON theirs.familyid = mine.familyid " .
+				"INNER JOIN {$opt["table_prefix"]}users u ON u.userid = theirs.userid AND u.approved = 1 " .
+				"WHERE mine.userid = ? AND theirs.userid = ? AND theirs.userid <> mine.userid");
+		$stmt->bindParam(1, $userid, PDO::PARAM_INT);
+		$stmt->bindValue(2, (int) $_POST["shopfor"], PDO::PARAM_INT);
+		$stmt->execute();
+		if (!$stmt->fetch()) {
+			die("You can only shop for members of your own families.");
+		}
+
 		$stmt = $smarty->dbh()->prepare("INSERT INTO {$opt["table_prefix"]}shoppers(shopper,mayshopfor,pending) VALUES(?, ?, ?)");
 		$stmt->bindParam(1, $userid, PDO::PARAM_INT);
-		$stmt->bindValue(2, (int) $_GET["shopfor"], PDO::PARAM_INT);
+		$stmt->bindValue(2, (int) $_POST["shopfor"], PDO::PARAM_INT);
 		$stmt->bindValue(3, $opt["shop_requires_approval"], PDO::PARAM_BOOL);
 		$stmt->execute();
 		if ($opt["shop_requires_approval"]) {
-			sendMessage($userid,(int) $_GET["shopfor"],$_SESSION["fullname"] . " has requested to shop for you.  Please approve or decline this request.", $smarty->dbh(), $smarty->opt());
+			sendMessage($userid,(int) $_POST["shopfor"],$_SESSION["fullname"] . " has requested to shop for you.  Please approve or decline this request.", $smarty->dbh(), $smarty->opt());
 		}
 		// Note: Execution continues after sendMessage, should ideally redirect/exit.
 	}
@@ -96,7 +109,7 @@ if (!empty($_GET["action"])) {
 		// this works for either cancelling a request or "unshopping" for a user.
 		$stmt = $smarty->dbh()->prepare("DELETE FROM {$opt["table_prefix"]}shoppers WHERE shopper = ? AND mayshopfor = ?");
 		$stmt->bindParam(1, $userid, PDO::PARAM_INT);
-		$stmt->bindValue(2, (int) $_GET["shopfor"], PDO::PARAM_INT);
+		$stmt->bindValue(2, (int) $_POST["shopfor"], PDO::PARAM_INT);
 		$stmt->execute();
 	}
 	else if ($action == "subscribe") {
@@ -104,7 +117,7 @@ if (!empty($_GET["action"])) {
 		// Security check before allowing subscription
 		$stmt = $smarty->dbh()->prepare("SELECT pending FROM {$opt["table_prefix"]}shoppers WHERE shopper = ? AND mayshopfor = ?");
 		$stmt->bindParam(1, $userid, PDO::PARAM_INT);
-		$stmt->bindValue(2, (int) $_GET["shoppee"], PDO::PARAM_INT);
+		$stmt->bindValue(2, (int) $_POST["shoppee"], PDO::PARAM_INT);
 		$stmt->execute();
 		if ($row = $stmt->fetch()) {
 			if ($row["pending"]) {
@@ -117,17 +130,21 @@ if (!empty($_GET["action"])) {
 
 		// Insert subscription record
 		$stmt = $smarty->dbh()->prepare("INSERT INTO {$opt["table_prefix"]}subscriptions(publisher, subscriber) VALUES(?, ?)");
-		$stmt->bindValue(1, (int) $_GET["shoppee"], PDO::PARAM_INT);
+		$stmt->bindValue(1, (int) $_POST["shoppee"], PDO::PARAM_INT);
 		$stmt->bindParam(2, $userid, PDO::PARAM_INT);
 		$stmt->execute();
 	}
 	else if ($action == "unsubscribe") {
 		$stmt = $smarty->dbh()->prepare("DELETE FROM {$opt["table_prefix"]}subscriptions WHERE publisher = ? AND subscriber = ?");
 		// Delete subscription record
-		$stmt->bindValue(1, (int) $_GET["shoppee"], PDO::PARAM_INT);
+		$stmt->bindValue(1, (int) $_POST["shoppee"], PDO::PARAM_INT);
 		$stmt->bindParam(2, $userid, PDO::PARAM_INT);
 		$stmt->execute();
 	}
+
+	// Post/Redirect/Get so refreshing the page doesn't repeat the action.
+	header("Location: " . getFullPath("index.php"));
+	exit;
 }
 
 // --- Handle My Items Sort Order ---
@@ -250,16 +267,28 @@ $query = "SELECT CONCAT(YEAR(CURDATE()),'-',MONTH(eventdate),'-',DAYOFMONTH(even
 				"e.userid, u.fullname, description, eventdate, recurring, s.pending " .
 			"FROM {$opt["table_prefix"]}events e " .
 			"LEFT OUTER JOIN {$opt["table_prefix"]}users u ON u.userid = e.userid " .
-			"LEFT OUTER JOIN {$opt["table_prefix"]}shoppers s ON s.mayshopfor = e.userid AND s.shopper = ? ";
-if ($opt["show_own_events"])
-	$query .= "WHERE (pending = 0 OR pending IS NULL)";
-else
-	$query .= "WHERE (e.userid <> ? OR e.userid IS NULL) AND (pending = 0 OR pending IS NULL)";
+			"LEFT OUTER JOIN {$opt["table_prefix"]}shoppers s ON s.mayshopfor = e.userid AND s.shopper = ? " .
+			"WHERE (pending = 0 OR pending IS NULL) " .
+			// Only events the user has a relationship to: system events, their
+			// own, people they shop for, and members of their families. (A
+			// missing shoppers row also gives pending IS NULL, so the filter
+			// above alone let everyone's events through.)
+			"AND (e.userid IS NULL " .
+				"OR e.userid = ? " .
+				"OR s.pending = 0 " .
+				"OR EXISTS (SELECT 1 FROM {$opt["table_prefix"]}memberships mine " .
+					"INNER JOIN {$opt["table_prefix"]}memberships theirs ON theirs.familyid = mine.familyid " .
+					"WHERE mine.userid = ? AND theirs.userid = e.userid)) ";
+$params = [$userid, $userid, $userid];
+if (!$opt["show_own_events"]) {
+	$query .= "AND (e.userid <> ? OR e.userid IS NULL) ";
+	$params[] = $userid;
+}
 $query .= "ORDER BY u.fullname";
 $stmt = $smarty->dbh()->prepare($query);
-$stmt->bindParam(1, $userid, PDO::PARAM_INT);
-if (!$opt["show_own_events"])
-	$stmt->bindParam(2, $userid, PDO::PARAM_INT);
+foreach ($params as $i => $param) {
+	$stmt->bindValue($i + 1, $param, PDO::PARAM_INT);
+}
 $stmt->execute();
 $events = array();
 while ($row = $stmt->fetch()) {

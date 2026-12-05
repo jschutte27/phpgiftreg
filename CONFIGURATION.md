@@ -2,6 +2,25 @@
 
 This document explains all the environment variables that can be used to configure the PHP Gift Registry application.
 
+## Site URL
+
+| Variable | Default | Description |
+|----------|---------|-------------|
+| `BASE_URL` | _(empty)_ | Public URL of the site, e.g. `https://gifts.example.com` or `https://example.com/giftreg`. **Required for password reset e-mails** and the login link in new-account e-mails. |
+
+Links in e-mails are only ever built from `BASE_URL`, never from the request's `Host` or `X-Forwarded-Host` headers, because anyone can forge those to get a victim's reset link pointing at their own site. If `BASE_URL` is unset, password resets are refused with an error. When it is set, it is also used for the app's redirects.
+
+## Reverse Proxy / Real Client IP (Docker image)
+
+| Variable | Default | Description |
+|----------|---------|-------------|
+| `TRUSTED_PROXIES` | _(empty)_ | Space-separated IPs/CIDRs of the proxy that connects to Apache, e.g. `192.168.11.11` for a Cloudflare Tunnel (`cloudflared`) host. When empty, no proxy header is trusted. |
+| `REMOTE_IP_HEADER` | `CF-Connecting-IP` | Header carrying the real client IP. `CF-Connecting-IP` is sent by Cloudflare on all plans, including free. |
+
+When `TRUSTED_PROXIES` is set, Apache's `mod_remoteip` replaces the connecting address with the header's value, but only for requests that arrive from a listed proxy. The real client IP then reaches PHP (`REMOTE_ADDR`), so login rate limiting and the security log see actual visitors instead of every request appearing to come from the proxy. Clients that connect directly can't spoof the header.
+
+`TRUSTED_PROXIES` must be the address Apache *sees* for the proxy's connections. If `cloudflared` runs on the Docker host itself and connects to the published port, Docker may present it as the bridge gateway (e.g. `172.17.0.1`) instead. Check the source address in the container's access log and list that.
+
 ## Database Configuration
 
 | Variable | Default | Description |
@@ -126,6 +145,7 @@ For all boolean configuration options, use:
 ### Security-First Settings:
 ```bash
 # Security
+BASE_URL=https://gifts.example.com
 NEWUSER_REQUIRES_APPROVAL=1
 SHOP_REQUIRES_APPROVAL=1
 PASSWORD_HASHER=BCRYPT

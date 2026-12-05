@@ -5,7 +5,13 @@
     "require": {
         "php": ">=7.4",
         "google/apiclient": "^2.15",
-        "phpmailer/phpmailer": "^6.9"
+        "phpmailer/phpmailer": "^7.4",
+        "smarty/smarty": "^5.4"
+    },
+    "config": {
+        "platform": {
+            "php": "8.2.0"
+        }
     },
     "autoload": {
         "psr-4": {
