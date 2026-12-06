@@ -54,6 +54,12 @@ Foundation, Inc., 59 Temple Place, Suite 330, Boston, MA  02111-1307  USA
 					}
 				});
 			{/if}
+			$('a[rel=confirmcancelrequest]').click(function(event) {
+				var fn = $(this).attr('data-content');
+				if (!window.confirm('Cancel your request to shop for ' + fn + '?')) {
+					event.preventDefault();
+				}
+			});
 		});
 	</script>
 </head>
@@ -202,13 +208,14 @@ Foundation, Inc., 59 Temple Place, Suite 330, Boston, MA  02111-1307  USA
 								<td>{$row.fullname}</td>
 								<td align="right" nowrap>
 									{if $row.pending}
-										<a data-method="post" href="index.php?action=cancel&shopfor={$row.userid}"><img src="images/delete.png" border="0" alt="Cancel" title="Cancel" /></a>
+										<span class="label label-warning">Waiting for approval</span>
+										<a data-method="post" rel="confirmcancelrequest" data-content="{$row.fullname}" href="index.php?action=cancel&shopfor={$row.userid}"><img src="images/delete.png" border="0" alt="Cancel request to shop for {$row.fullname}" title="Cancel request to shop for {$row.fullname}" /></a>
 									{else}
 										<a data-method="post" href="index.php?action=request&shopfor={$row.userid}">
 											{if $opt.shop_requires_approval}
-												<img src="images/cloud-add.png" border="0" alt="Request" title="Request" />
+												<img src="images/cloud-add.png" border="0" alt="Request to shop for {$row.fullname}" title="Request to shop for {$row.fullname}" />
 											{else}
-												<img src="images/cloud-add.png" border="0" alt="Add" title="Add" />	
+												<img src="images/cloud-add.png" border="0" alt="Shop for {$row.fullname}" title="Shop for {$row.fullname}" />
 											{/if}
 										</a>
 									{/if}

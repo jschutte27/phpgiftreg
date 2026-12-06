@@ -57,7 +57,7 @@ if (isset($_POST["action"]) && $_POST["action"] == "signup") {
 					// their own via the set-password link once approved.
 					[, $hash] = generatePassword($opt);
 
-					$stmt = $smarty->dbh()->prepare("INSERT INTO {$opt["table_prefix"]}users(username,fullname,password,email,approved,initialfamilyid) VALUES(?, ?, ?, ?, ?, ?)");
+					$stmt = $smarty->dbh()->prepare("INSERT INTO {$opt["table_prefix"]}users(username,fullname,password,email,approved,initialfamilyid,email_msgs) VALUES(?, ?, ?, ?, ?, ?, 1)"); // email_msgs: e-mail a copy of messages (e.g. shop requests) by default
 					$stmt->bindParam(1, $username, PDO::PARAM_STR);
 					$stmt->bindParam(2, $fullname, PDO::PARAM_STR);
 					$stmt->bindParam(3, $hash, PDO::PARAM_STR);

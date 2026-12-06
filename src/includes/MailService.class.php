@@ -80,7 +80,8 @@ class MailService {
      */
     public function send($to, $subject, $message) {
         $this->log("Sending email to: $to, Subject: $subject");
-        
+        $message .= $this->siteFooter();
+
         if ($this->useSmtp) {
             return $this->sendViaSmtp($to, $subject, $message);
         } else {
@@ -88,6 +89,18 @@ class MailService {
         }
     }
     
+    /**
+     * Footer with a link back to the site, added to every e-mail. Built only
+     * from BASE_URL (never from the request's Host header); omitted if unset.
+     */
+    private function siteFooter() {
+        $base = rtrim(trim($this->options['base_url'] ?? ''), '/');
+        if ($base === '' || !preg_match('#^https?://#i', $base)) {
+            return '';
+        }
+        return "\r\n\r\n--\r\nGift Registry: " . $base . "/\r\n";
+    }
+
     /**
      * Send email via PHPMailer SMTP
      */

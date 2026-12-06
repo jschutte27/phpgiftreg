@@ -144,8 +144,8 @@ class GoogleOAuth {
         // Generate random username from email
         $username = $this->generateUsername($userInfo['email'], $dbh, $opt);
         
-        // Create user account
-        $stmt = $dbh->prepare("INSERT INTO {$opt['table_prefix']}users(username, fullname, email, google_id, approved, admin, initialfamilyid, password) VALUES(?, ?, ?, ?, 1, 0, ?, '')");
+        // Create user account (email_msgs: e-mail a copy of messages, e.g. shop requests, by default)
+        $stmt = $dbh->prepare("INSERT INTO {$opt['table_prefix']}users(username, fullname, email, google_id, approved, admin, initialfamilyid, password, email_msgs) VALUES(?, ?, ?, ?, 1, 0, ?, '', 1)");
         $stmt->bindParam(1, $username, PDO::PARAM_STR);
         $stmt->bindParam(2, $userInfo['name'], PDO::PARAM_STR);
         $stmt->bindParam(3, $userInfo['email'], PDO::PARAM_STR);

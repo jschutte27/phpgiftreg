@@ -56,6 +56,15 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 }
 if ($_SERVER['REQUEST_METHOD'] === 'POST' && !empty($_POST["action"])) {
 	$action = $_POST["action"];
+	$flash = "";	// confirmation shown after the redirect
+	// Full name of the person a request/cancel is about, for the confirmation.
+	$fullnameOf = function ($id) use ($smarty, $opt) {
+		$stmt = $smarty->dbh()->prepare("SELECT fullname FROM {$opt["table_prefix"]}users WHERE userid = ?");
+		$stmt->bindValue(1, (int) $id, PDO::PARAM_INT);
+		$stmt->execute();
+		$row = $stmt->fetch();
+		return $row ? $row["fullname"] : "that person";
+	};
 	if ($action == "ack") {
 		// Mark a message as read
 		$stmt = $smarty->dbh()->prepare("UPDATE {$opt["table_prefix"]}messages SET isread = 1 WHERE messageid = ?");
@@ -100,10 +109,14 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && !empty($_POST["action"])) {
 		$stmt->bindValue(2, (int) $_POST["shopfor"], PDO::PARAM_INT);
 		$stmt->bindValue(3, $opt["shop_requires_approval"], PDO::PARAM_BOOL);
 		$stmt->execute();
+		$name = $fullnameOf($_POST["shopfor"]);
 		if ($opt["shop_requires_approval"]) {
 			sendMessage($userid,(int) $_POST["shopfor"],$_SESSION["fullname"] . " has requested to shop for you.  Please approve or decline this request.", $smarty->dbh(), $smarty->opt());
+			$flash = "Request sent to " . $name . ". You can shop for them once they approve it.";
 		}
-		// Note: Execution continues after sendMessage, should ideally redirect/exit.
+		else {
+			$flash = "You are now shopping for " . $name . ".";
+		}
 	}
 	else if ($action == "cancel") {
 		// this works for either cancelling a request or "unshopping" for a user.
@@ -111,6 +124,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && !empty($_POST["action"])) {
 		$stmt->bindParam(1, $userid, PDO::PARAM_INT);
 		$stmt->bindValue(2, (int) $_POST["shopfor"], PDO::PARAM_INT);
 		$stmt->execute();
+		$flash = "You are no longer shopping for, or requesting to shop for, " . $fullnameOf($_POST["shopfor"]) . ".";
 	}
 	else if ($action == "subscribe") {
 		// ensure the current user can shop for that user first.
@@ -143,7 +157,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && !empty($_POST["action"])) {
 	}
 
 	// Post/Redirect/Get so refreshing the page doesn't repeat the action.
-	header("Location: " . getFullPath("index.php"));
+	header("Location: " . getFullPath("index.php" . ($flash !== "" ? "?message=" . urlencode($flash) : "")));
 	exit;
 }
 

@@ -27,6 +27,16 @@ Foundation, Inc., 59 Temple Place, Suite 330, Boston, MA  02111-1307  USA
 	<div class="container" style="padding-top: 60px;">
 		<div class="row">
 			<div class="span12">
+				{if $rcount == 0}
+				<div class="well">
+					<legend>Send a message</legend>
+					<div class="alert alert-info">
+						You can only send messages to people you're shopping for, and you aren't shopping for anyone yet.
+						Request to shop for someone from the <a href="index.php">home page</a>; once they approve, you can message them here.
+					</div>
+					<a href="index.php" class="btn">Back to home</a>
+				</div>
+				{else}
 				<form name="message" method="post" action="message.php" class="well form-horizontal">
 					<input type="hidden" name="csrf_token" value="{$csrf_token}">
 					<input type="hidden" name="action" value="send">
@@ -55,6 +65,7 @@ Foundation, Inc., 59 Temple Place, Suite 330, Boston, MA  02111-1307  USA
 						</div>
 					</fieldset>
 				</form>
+				{/if}
 			</div>
 		</div>
 	</div>
