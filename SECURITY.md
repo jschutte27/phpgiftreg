@@ -1,163 +1,137 @@
 # Security Implementation Guide
 
-## Critical Security Fixes Implemented
+How the PHP Gift Registry protects itself, what to configure when deploying it, and what is still left to do.
 
-### 1. CSRF Protection ✅
-- **Implementation**: Added CSRF token generation, validation, and one-time use tokens
-- **Files Modified**: `funcLib.php`, `admin.php`, `item.php`, `signup.php`
-- **Protection Level**: Critical CSRF vulnerabilities eliminated
+## Protections
 
-#### Usage:
+### 1. Output Escaping (XSS)
+- Templates use Smarty 5 (installed with Composer) with `escape_html` enabled, so every `{$variable}` is HTML-escaped automatically.
+- Don't add `|escape` to template variables (it would double-escape). Don't escape values in PHP before assigning them to Smarty either.
+- The only intentional exception is admin-defined rank HTML (`{$row.rendered nofilter}`). Use `nofilter` only for trusted, admin-authored markup.
+
+### 2. CSRF Protection
+- Every action that changes data is **POST-only** and must carry the session's CSRF token. GET requests may only view pages or open edit forms.
+- The token is created once per session (so several tabs keep working) and replaced at login.
+- Helpers in `includes/funcLib.php`:
+
 ```php
-// Generate token for forms
-$token = getCSRFToken();
+// Page with read-only GET views and POST changes (admin pages, events):
+// rejects GETs for anything except the listed actions, checks the token on POST.
+[$action, $input] = getActionRequest(["", "edit"]);
 
-// Validate token on submission
-if (!validateCSRFToken($_POST['csrf_token'])) {
-    die("CSRF validation failed");
-}
+// Any other handler that changes data:
+requireCSRF();   // 403 unless POST with a valid token
 ```
 
-### 2. Secure File Upload ✅
-- **Implementation**: File type validation, safe filename generation, size limits
-- **Files Modified**: `funcLib.php`, `item.php`
-- **Protection Level**: Remote code execution vulnerabilities eliminated
+- Forms include `<input type="hidden" name="csrf_token" value="{$csrf_token}">`. `$csrf_token` is assigned to every template by `MySmarty::display()`.
+- Action links (delete, reserve, approve, ...) are marked `data-method="post"`. `js/giftreg.js` submits them as POST forms carrying the token from `<meta name="csrf-token">`. Without JavaScript the link is refused rather than acted on.
 
-#### Features:
-- MIME type validation using `finfo`
-- File size limits (5MB default)
-- Safe filename generation with random names
-- Image validation for uploaded images
+### 3. Authorization
+- Pages that change an item, event or account check that the record belongs to the current user (or that the user is an admin).
+- Shopping (`shop.php`): the shopper must be approved by the list owner *before* any action runs, and the item must be on that owner's list.
+- Shopping requests are only allowed for approved members of the user's own families.
+- The home page only shows events that are system-wide, the user's own, from people they shop for, or from members of their families.
 
-### 3. Environment-Based Configuration ✅
-- **Implementation**: Database credentials moved to environment variables
-- **Files Modified**: `config.php`
-- **Files Added**: `.env.example`
-- **Protection Level**: Credential exposure eliminated
+### 4. Authentication and Password Reset
+- Passwords are hashed with bcrypt. The minimum length (`MIN_PASSWORD_LENGTH`) is enforced at setup, on profile change and on reset.
+- Reset links contain a random 64-character token, expire after 24 hours and can be used once. The admin "reset password" action always e-mails the address on file.
+- **Links in e-mails are built only from `BASE_URL`**, never from the request's `Host` / `X-Forwarded-Host` headers (which an attacker could use to send a victim's reset link to their own site). If `BASE_URL` is unset, password resets are refused.
+- Google sign-in sends a random, single-use `state` value and the callback rejects a missing or wrong one (login CSRF). Accounts are linked or created by e-mail only if Google reports the address as verified.
 
-#### Setup:
-1. Copy `.env.example` to `.env`
-2. Update `.env` with your database credentials
-3. Ensure `.env` is in `.gitignore`
+### 5. Rate Limiting
+- Login: 5 failed attempts per username per client IP in 15 minutes; a successful login resets the count.
+- Forgot password: 3 reset e-mails per username per hour.
+- Counts are stored as JSON files in the container's temp directory: per server, cleared when the container is recreated.
+- Behind a reverse proxy, set `TRUSTED_PROXIES` (see below). Otherwise every visitor shares the proxy's IP and the login limit becomes per-username.
 
-### 4. Enhanced Session Security ✅
-- **Implementation**: Secure cookie settings, session regeneration, timeout handling
-- **Files Modified**: `funcLib.php`, `login.php`
-- **Protection Level**: Session hijacking risks reduced
+### 6. Sessions
+- Session cookies are `HttpOnly` and `SameSite=Lax`, and `Secure` when the site is served over HTTPS.
+- HTTPS is decided by `BASE_URL` when it is set (correct behind a proxy that terminates TLS). Otherwise the request's `HTTPS` / `X-Forwarded-Proto` is used.
+- The session ID is regenerated at login, and `SESSION_TIMEOUT` (seconds since login) is enforced on the server.
+- Session IDs and session contents are never written to logs.
 
-#### Features:
-- HTTPOnly cookies
-- Secure flag for HTTPS
-- SameSite=Strict
-- Regular session ID regeneration
-- Session timeout (1 hour)
+### 7. File Uploads
+- MIME type checked with `finfo`, image validity checked with `getimagesize`, 5 MB limit.
+- Stored under a random filename with only a `jpg`/`jpeg`/`png`/`gif` extension.
+- The Docker image refuses to run PHP from `item_images/` and turns off directory listings.
 
-### 5. Input/Output Sanitization ✅
-- **Implementation**: XSS protection through output encoding
-- **Files Modified**: `funcLib.php`, multiple PHP files
-- **Protection Level**: XSS vulnerabilities significantly reduced
+### 8. Security Logging
+- `logSecurityEvent()` writes `[SECURITY]` lines (e.g. `LOGIN_FAILED`, `LOGIN_RATE_LIMITED`, `PASSWORD_RESET_RATE_LIMITED`) to the PHP error log, which is the container log in Docker. They never go to a file under the web root.
+- Passwords are never logged.
 
-### 6. Secure HTTP Methods ✅
-- **Implementation**: POST-only for state-changing operations
-- **Files Modified**: `admin.php`, `item.php`
-- **Protection Level**: CSRF and accidental state changes prevented
+## Security Headers
 
-### 7. Error Handling Without Information Disclosure ✅
-- **Implementation**: Generic error messages, detailed logging
-- **Files Modified**: Multiple PHP files
-- **Protection Level**: Information leakage eliminated
-
-## Additional Security Files Created
-
-### security.php
-Centralized security configuration including:
-- Security headers (CSP, X-Frame-Options, etc.)
-- Session validation
-- Rate limiting for login attempts
-- Security event logging
-- Authentication helpers
-
-## Security Headers Implemented
-
-The application now sends the following security headers:
+`includes/security.php` is loaded by `funcLib.php`, so every page sends:
 
 ```
 X-Frame-Options: DENY
 X-Content-Type-Options: nosniff
-X-XSS-Protection: 1; mode=block
+X-XSS-Protection: 0
 Referrer-Policy: strict-origin-when-cross-origin
-Content-Security-Policy: default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'
-Strict-Transport-Security: max-age=31536000; includeSubDomains (HTTPS only)
+Content-Security-Policy: default-src 'self'; script-src 'self' 'unsafe-inline' https://ajax.googleapis.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data:; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'
+Strict-Transport-Security: max-age=31536000; includeSubDomains   (HTTPS only)
 ```
 
-## Deployment Security Checklist
+The CSP allows the third-party origins the templates actually use: jQuery from `ajax.googleapis.com` and the font that `bootstrap.css` imports. If you add another external script, stylesheet or font, add its origin here or it will be blocked.
 
-### Before Deployment:
-1. **Environment Setup**:
-   - [ ] Copy `.env.example` to `.env`
-   - [ ] Set secure database credentials in `.env`
-   - [ ] Ensure `.env` is not accessible via web
+## Web Server Hardening (Docker image)
 
-2. **Database Security**:
-   - [ ] Create dedicated database user with minimal privileges
-   - [ ] Use strong database password
-   - [ ] Enable database SSL if possible
+The whole application is copied into the document root, so `src/docker/apache-giftreg.conf` refuses requests for anything that isn't meant to be served:
+- `includes/`, `templates/`, `templates_c/`, `cache/`, `configs/`, `vendor/`, `docker/`
+- `composer.json`, `composer.lock`, `Dockerfile`, `INSTALL`, `CREDITS`, `README.md` and dotfiles (`.env*`, `.gitignore`, ...)
 
-3. **File Permissions**:
-   - [ ] Set proper file permissions (644 for files, 755 for directories)
-   - [ ] Ensure upload directory is outside web root or protected
-   - [ ] Make logs directory writable but not web-accessible
+It also turns off directory listings and blocks PHP execution in `item_images/`. Writable directories are owned by `www-data` (mode 755), not world-writable.
 
-4. **Web Server Configuration**:
-   - [ ] Enable HTTPS with valid SSL certificate
-   - [ ] Disable unnecessary PHP functions (eval, exec, etc.)
-   - [ ] Set appropriate PHP memory and execution limits
-   - [ ] Configure proper error reporting (off in production)
+When not using the Docker image, apply equivalent rules in your web server's configuration.
 
-5. **Application Settings**:
-   - [ ] Review config.php security settings
-   - [ ] Enable password hashing (BCRYPT)
-   - [ ] Set appropriate session timeout
-   - [ ] Configure email settings securely
+### Real client IP behind a proxy (Cloudflare Tunnel)
 
-### Post-Deployment:
-1. **Monitoring**:
-   - [ ] Monitor security logs in `logs/security.log`
-   - [ ] Set up log rotation
-   - [ ] Monitor for unusual access patterns
+Set `TRUSTED_PROXIES` to the address Apache sees for the proxy (e.g. the `cloudflared` host). `src/docker/start.sh` then enables `mod_remoteip` with `REMOTE_IP_HEADER` (default `CF-Connecting-IP`), and only honours that header on connections from the listed proxies. To verify, fail one login and check that the `LOGIN_FAILED ... IP:` log line shows a visitor's IP, not the proxy's.
 
-2. **Testing**:
-   - [ ] Test all forms with CSRF protection
-   - [ ] Verify file upload restrictions
-   - [ ] Test session timeout functionality
-   - [ ] Verify admin protection works
+## Deployment Checklist
 
-## Remaining Security Considerations
+### Before deployment
+1. **Environment** (see `CONFIGURATION.md`)
+   - [ ] Copy `src/.env.example` to `.env` and set real values
+   - [ ] Set `BASE_URL` to the public `https://` URL (required for password resets)
+   - [ ] Behind a proxy or Cloudflare Tunnel: set `TRUSTED_PROXIES`
+   - [ ] Set a strong database password (the `docker-compose.yml` defaults are for local testing only)
+   - [ ] Don't publish MySQL's port (3306) outside the host in production
+2. **Build**
+   - [ ] Rebuild the image (`docker compose up --build`) so it uses the committed `composer.lock`, the Apache config and the start script
+3. **Application settings**
+   - [ ] `PASSWORD_HASHER=BCRYPT`, suitable `MIN_PASSWORD_LENGTH` and `SESSION_TIMEOUT`
+   - [ ] `NEWUSER_REQUIRES_APPROVAL=1` unless open signup is intended
+   - [ ] SMTP settings for outgoing mail
+4. **First run**
+   - [ ] Run `setup.php` immediately to create the admin account (it works without login until the first user exists)
 
-While the critical vulnerabilities have been addressed, consider these additional improvements:
+### After deployment
+- [ ] Watch the container log for `[SECURITY]` lines (failed logins, rate limiting)
+- [ ] Confirm `/includes/config.php` and `/templates/home.tpl` return 403
+- [ ] Load a few pages with the browser's developer console open and check for CSP violations
 
-### Medium Priority:
-1. **Rate Limiting**: Implement comprehensive rate limiting for all forms
-2. **Input Validation**: Add more comprehensive input validation library
-3. **Audit Logging**: Expand security logging for all user actions
-4. **Password Policy**: Implement password complexity requirements
-5. **Account Lockout**: Add account lockout after failed login attempts
+## Remaining Considerations
 
-### Low Priority:
-1. **Two-Factor Authentication**: Consider adding 2FA for admin accounts
-2. **Content Security Policy**: Fine-tune CSP headers
-3. **Database Encryption**: Consider encrypting sensitive database fields
-4. **Security Scanning**: Regular vulnerability scans
-
-## Security Contact
-
-For security issues or questions about this implementation:
-- Review code changes in the repository
-- Check security logs for unusual activity
-- Follow secure development practices for future modifications
+- **Error messages:** several pages still show raw database errors (`die("sql exception: ...")`). Replace them with a generic message plus `error_log()`.
+- **Username enumeration:** "forgot password" says whether a username exists.
+- **Logout via GET:** a third-party page can log a user out (nuisance only).
+- **Document root:** moving the entry pages into a `public/` directory would remove the need for the Apache deny rules.
+- **CSP:** `'unsafe-inline'` is still required by inline scripts and `onClick` handlers in the templates. Moving those into `.js` files would allow a stricter policy.
+- **Two-factor authentication** for admin accounts.
 
 ## Version History
 
+- **v2.3.0**: Security hardening
+  - Smarty 5 via Composer with automatic output escaping (fixes stored XSS)
+  - CSRF tokens and POST-only for every state-changing action
+  - Authorization fixes for shopping, shopping requests and events
+  - `BASE_URL` for e-mail links (fixes reset-link host header injection) and the Secure cookie flag
+  - Server-side session timeout, Google OAuth `state` and verified-e-mail checks, reset password length enforced
+  - Login and password-reset rate limiting
+  - Security headers active on every page, with a CSP that matches the templates
+  - PHPMailer 7.4 (advisories in all 6.x releases), committed `composer.lock`
+  - Apache hardening in the Docker image; optional trusted-proxy client IP (`TRUSTED_PROXIES`)
 - **v2.2.0**: Critical security vulnerabilities addressed
   - CSRF protection implemented
   - File upload security enhanced

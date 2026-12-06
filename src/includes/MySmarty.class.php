@@ -39,6 +39,7 @@ class MySmarty extends Smarty {
 	public function display($template = NULL, $cache_id = NULL, $compile_id = NULL, $parent = NULL) {
 		parent::assign('isadmin', isset($_SESSION['admin']) ? $_SESSION['admin'] : false);
 		parent::assign('opt', $this->opt());
+		parent::assign('app_version', GIFTREG_VERSION);
 		// Every page gets the session's CSRF token for its forms and POST links.
 		parent::assign('csrf_token', getCSRFToken());
 		parent::display($template, $cache_id, $compile_id);

@@ -13,6 +13,13 @@
 // along with this program; if not, write to the Free Software
 // Foundation, Inc., 59 Temple Place, Suite 330, Boston, MA  02111-1307  USA
 
+/* The application version, shown in the login page footer. Bump this (and
+	add an entry to SECURITY.md / a sql/ migration if the schema changes) when
+	releasing. */
+if (!defined('GIFTREG_VERSION')) {
+	define('GIFTREG_VERSION', '2.3.0');
+}
+
 function getGlobalOptions() {
 	return array(
 		/* The PDO connection string.
