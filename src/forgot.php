@@ -26,11 +26,26 @@ $mailService = new MailService($opt);
 if (isset($_POST["action"]) && $_POST["action"] == "forgot") {
 	$username = $_POST["username"];
 
-	// At most 3 reset requests per username per hour, so this form can't be
-	// used to flood someone's inbox.
-	if (!checkRateLimit("forgot:" . strtolower($username), 3, 3600)) {
-		logSecurityEvent('PASSWORD_RESET_RATE_LIMITED', 'username=' . $username, 'WARNING');
-		$smarty->assign('error', "Too many password reset requests for this account. Please wait an hour and try again.");
+	// At most 3 reset requests per username per hour (so this form can't be
+	// used to flood someone's inbox) and 10 per client IP per hour (so one
+	// client can't mail every user or probe for valid usernames).
+	$userKey = "forgot:" . strtolower($username);
+	$ipKey = "forgot-ip:" . ($_SERVER['REMOTE_ADDR'] ?? 'unknown');
+	$limitError = null;
+	if (isRateLimited($ipKey, 10, 3600)) {
+		$limitError = "Too many password reset requests. Please wait an hour and try again.";
+		logSecurityEvent('PASSWORD_RESET_RATE_LIMITED', 'scope=ip username=' . $username, 'WARNING');
+	}
+	else if (isRateLimited($userKey, 3, 3600)) {
+		$limitError = "Too many password reset requests for this account. Please wait an hour and try again.";
+		logSecurityEvent('PASSWORD_RESET_RATE_LIMITED', 'scope=username username=' . $username, 'WARNING');
+	}
+	else {
+		recordRateLimitAttempt($ipKey, 3600);
+		recordRateLimitAttempt($userKey, 3600);
+	}
+	if ($limitError !== null) {
+		$smarty->assign('error', $limitError);
 		$smarty->assign('action', $_POST["action"]);
 		$smarty->assign('username', $username);
 		$smarty->display('forgot.tpl');

@@ -40,9 +40,9 @@ requireCSRF();   // 403 unless POST with a valid token
 
 ### 5. Rate Limiting
 - Login: 5 failed attempts per username per client IP in 15 minutes; a successful login resets the count.
-- Forgot password: 3 reset e-mails per username per hour.
+- Forgot password: 3 reset e-mails per username per hour, and 10 requests per client IP per hour (so one client can't mail every user or probe for usernames at speed).
 - Counts are stored as JSON files in the container's temp directory: per server, cleared when the container is recreated.
-- Behind a reverse proxy, set `TRUSTED_PROXIES` (see below). Otherwise every visitor shares the proxy's IP and the login limit becomes per-username.
+- Behind a reverse proxy, set `TRUSTED_PROXIES` (see below). Otherwise every visitor shares the proxy's IP: the login limit becomes per-username, and the forgot-password IP limit is shared by all visitors.
 
 ### 6. Sessions
 - Session cookies are `HttpOnly` and `SameSite=Lax`, and `Secure` when the site is served over HTTPS.
@@ -114,7 +114,7 @@ Set `TRUSTED_PROXIES` to the address Apache sees for the proxy (e.g. the `cloudf
 ## Remaining Considerations
 
 - **Error messages:** several pages still show raw database errors (`die("sql exception: ...")`). Replace them with a generic message plus `error_log()`.
-- **Username enumeration:** "forgot password" says whether a username exists.
+- **Username enumeration:** "forgot password" says whether a username exists (slowed, not prevented, by the per-IP limit).
 - **Logout via GET:** a third-party page can log a user out (nuisance only).
 - **Document root:** moving the entry pages into a `public/` directory would remove the need for the Apache deny rules.
 - **CSP:** `'unsafe-inline'` is still required by inline scripts and `onClick` handlers in the templates. Moving those into `.js` files would allow a stricter policy.
