@@ -21,6 +21,12 @@ if (!defined('GIFTREG_VERSION')) {
 }
 
 function getGlobalOptions() {
+	// Settings come from environment variables. php.ini-production leaves
+	// $_ENV empty (variables_order = "GPCS"), so fall back to getenv().
+	if (empty($_ENV)) {
+		$_ENV = getenv();
+	}
+
 	return array(
 		/* The PDO connection string.
 			http://www.php.net/manual/en/pdo.connections.php

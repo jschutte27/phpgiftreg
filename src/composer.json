@@ -3,14 +3,14 @@
     "description": "PHP Gift Registry Application with Google OAuth Support",
     "type": "project",
     "require": {
-        "php": ">=7.4",
+        "php": ">=8.6",
         "google/apiclient": "^2.15",
         "phpmailer/phpmailer": "^7.4",
         "smarty/smarty": "^5.4"
     },
     "config": {
         "platform": {
-            "php": "8.2.0"
+            "php": "8.6.0"
         }
     },
     "autoload": {

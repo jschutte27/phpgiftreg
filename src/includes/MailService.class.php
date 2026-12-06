@@ -129,12 +129,19 @@ class MailService {
         $headers .= "X-Mailer: {$this->options['email_xmailer']}\r\n";
         
         $this->log("Attempting to send via PHP mail()...");
-        $result = mail($to, $subject, $message, $headers);
-        
+        // Suppress the warning PHP emits when sendmail fails (it would be
+        // printed before the page's redirect header); log it instead.
+        error_clear_last();
+        $result = @mail($to, $subject, $message, $headers);
+
         if ($result) {
             $this->log("SUCCESS: PHP mail() accepted email for $to");
         } else {
             $this->log("FAILED: PHP mail() returned false for $to");
+            $lastError = error_get_last();
+            if ($lastError !== null) {
+                $this->log("Error: " . $lastError['message']);
+            }
         }
         return $result;
     }
