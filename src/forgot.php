@@ -68,21 +68,8 @@ if (isset($_POST["action"]) && $_POST["action"] == "forgot") {
 			else if (getEmailUrl("") === null)
 				$error = "Password reset is not available because the site's BASE_URL is not configured. Please contact an administrator.";
 			else {
-				// Generate a unique token (64 character hex string)
-				$token = bin2hex(random_bytes(32));
-				
-				// Token expires in 24 hours
-				$expiry = date('Y-m-d H:i:s', strtotime('+24 hours'));
-				
-				// Store token in database
-				$stmt = $smarty->dbh()->prepare("INSERT INTO {$opt["table_prefix"]}password_reset_tokens (userid, token, expires_at) VALUES (?, ?, ?)");
-				$stmt->bindParam(1, $userid, PDO::PARAM_INT);
-				$stmt->bindParam(2, $token, PDO::PARAM_STR);
-				$stmt->bindParam(3, $expiry, PDO::PARAM_STR);
-				$stmt->execute();
-				
-				// Send email with reset link
-				$resetLink = getEmailUrl("reset-password.php?token=" . urlencode($token));
+				// Single-use link, valid for 24 hours
+				$resetLink = createPasswordLink($smarty->dbh(), $opt, $userid);
 				$message = "You requested a password reset for your Gift Registry account.\r\n\r\n" . 
 					"Click the link below to set a new password:\r\n" .
 					$resetLink . "\r\n\r\n" .

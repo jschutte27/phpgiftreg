@@ -121,8 +121,9 @@ else if ($action == "") {
 }
 else if ($action == "insert") {
 	if (!$haserror) {
-		// generate a password and insert the row.
-		[$pwd, $hash] = generatePassword($opt);
+		// Store a random password nobody knows; the user chooses their own
+		// via the set-password link.
+		[, $hash] = generatePassword($opt);
 		$stmt = $smarty->dbh()->prepare("INSERT INTO {$opt["table_prefix"]}users(username,password,fullname,email,email_msgs,approved,admin) VALUES(?, ?, ?, ?, ?, ?, ?)");
 		$stmt->bindParam(1, $username, PDO::PARAM_STR);
 		$stmt->bindParam(2, $hash, PDO::PARAM_STR);
@@ -132,12 +133,14 @@ else if ($action == "insert") {
 		$stmt->bindParam(6, $approved, PDO::PARAM_BOOL);
 		$stmt->bindParam(7, $userisadmin, PDO::PARAM_BOOL);
 		$stmt->execute();
+		// (dbh() opens a new connection per call, so lastInsertId() can't be used.)
+		$stmt = $smarty->dbh()->prepare("SELECT userid FROM {$opt["table_prefix"]}users WHERE username = ?");
+		$stmt->bindParam(1, $username, PDO::PARAM_STR);
+		$stmt->execute();
+		$newUserid = ($row = $stmt->fetch()) ? (int) $row["userid"] : 0;
 
-		$loginUrl = getEmailUrl("login.php");
-		$message = "Your Gift Registry account was created.\r\n\r\n" .
-			"Your username is $username.\r\n\r\n" .
-			($loginUrl !== null ? "Visit " . $loginUrl . " to log in.\r\n\r\n" : "") .
-			($opt["google_oauth_enabled"] ? "You can log in using Google or you can set a password on the forgot password page.\r\n" : "You can set a password on the forgot password page.\r\n");
+		$link = $newUserid > 0 ? createPasswordLink($smarty->dbh(), $opt, $newUserid, NEW_ACCOUNT_LINK_HOURS) : null;
+		$message = newAccountEmailBody("Your Gift Registry account was created.", $username, $link, $opt);
 		
 		$mailsent = $mailService->send(
 			$email,
@@ -192,23 +195,9 @@ else if ($action == "reset") {
 		header("Location: " . getFullPath("users.php?message=" . urlencode("Password reset e-mails require BASE_URL to be configured.")));
 	}
 	else if ($resetuserid > 0 && !empty($resetemail)) {
-		// Generate a secure token for password reset
-		$token = bin2hex(random_bytes(32));
-		$token_expiry = date('Y-m-d H:i:s', strtotime('+24 hours'));
-		
 		try {
-			// Store the token in the password_reset_tokens table
-			$stmt = $smarty->dbh()->prepare("INSERT INTO {$opt["table_prefix"]}password_reset_tokens(userid, token, expires_at, used) VALUES(?, ?, ?, ?)");
-			$stmt->bindParam(1, $resetuserid, PDO::PARAM_INT);
-			$stmt->bindParam(2, $token, PDO::PARAM_STR);
-			$stmt->bindParam(3, $token_expiry, PDO::PARAM_STR);
-			$used = 0;
-			$stmt->bindParam(4, $used, PDO::PARAM_INT);
-			$stmt->execute();
-			
-			// Build the password reset link
-			$resetLink = getEmailUrl("reset-password.php?token=" . urlencode($token));
-			
+			$resetLink = createPasswordLink($smarty->dbh(), $opt, $resetuserid);
+
 			$message = "Your Gift Registry password reset request has been received.\r\n\r\n" .
 				"Click the link below to set a new password:\r\n" .
 				$resetLink . "\r\n\r\n" .

@@ -82,9 +82,9 @@ Foundation, Inc., 59 Temple Place, Suite 330, Boston, MA  02111-1307  USA
 						{if $opt.newuser_requires_approval}
 							<p>The administrators have been informed of your request and you will receive an e-mail once they've made a decision.</p>
 						{else}
-							<p>Shortly, you will receive an e-mail with your initial password.</p>
+							<p>Shortly, you will receive an e-mail with a link to choose your password.</p>
 						{/if}
-						<p>Once you've received your password, click <a href="login.php">here</a> to login.</p>
+						<p>Once you've chosen your password, click <a href="login.php">here</a> to login.</p>
 					</div>
 				</div>
 			</div>
@@ -98,7 +98,7 @@ Foundation, Inc., 59 Temple Place, Suite 330, Boston, MA  02111-1307  USA
 </p>
 							<p>If the e-mail address you supply is valid, you will be notified once a decision is made.</p>
 						{else}
-							<p>If the e-mail address you supply is valid, you will shortly receive an e-mail with your initial password.</p>
+							<p>If the e-mail address you supply is valid, you will shortly receive an e-mail with a link to choose your password.</p>
 						{/if}
 					</div>
 				</div>

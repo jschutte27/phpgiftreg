@@ -284,6 +284,52 @@ function generatePassword($opt) {
 	return [$newstring, $hash];
 }
 
+/**
+ * Create a single-use link that lets $userid choose a password
+ * (reset-password.php). Used for "forgot password", admin resets and new
+ * accounts, so passwords are never sent by e-mail.
+ *
+ * Returns null without creating a token if BASE_URL isn't configured
+ * (e-mail links are only built from BASE_URL).
+ */
+function createPasswordLink($dbh, $opt, $userid, $validHours = 24) {
+	if (getEmailUrl("") === null) {
+		return null;
+	}
+	$token = bin2hex(random_bytes(32));
+	$expiry = date('Y-m-d H:i:s', time() + $validHours * 3600);
+	$stmt = $dbh->prepare("INSERT INTO {$opt["table_prefix"]}password_reset_tokens(userid, token, expires_at, used) VALUES(?, ?, ?, 0)");
+	$stmt->bindValue(1, (int) $userid, PDO::PARAM_INT);
+	$stmt->bindValue(2, $token, PDO::PARAM_STR);
+	$stmt->bindValue(3, $expiry, PDO::PARAM_STR);
+	$stmt->execute();
+	return getEmailUrl("reset-password.php?token=" . urlencode($token));
+}
+
+/** How long the set-your-password link in a new-account e-mail stays valid. */
+define('NEW_ACCOUNT_LINK_HOURS', 7 * 24);
+
+/**
+ * Body of the e-mail sent when an account becomes usable: username plus a
+ * link to choose a password (never the password itself).
+ */
+function newAccountEmailBody($intro, $username, $setPasswordLink, $opt) {
+	$body = $intro . "\r\n\r\n" .
+		"Your username is " . $username . ".\r\n\r\n";
+	if ($setPasswordLink !== null) {
+		$body .= "Click the link below to choose your password:\r\n" .
+			$setPasswordLink . "\r\n\r\n" .
+			"This link will expire in " . (NEW_ACCOUNT_LINK_HOURS / 24) . " days. " .
+			"After that, use the \"Forgot your password?\" link on the login page.\r\n";
+	} else {
+		$body .= "To choose your password, use the \"Forgot your password?\" link on the login page.\r\n";
+	}
+	if (!empty($opt["google_oauth_enabled"])) {
+		$body .= "You can also sign in with Google using this e-mail address.\r\n";
+	}
+	return $body;
+}
+
 function formatPrice($price, $opt) {
 	if ($price == 0.0 && $opt["hide_zero_price"])
 		return "";

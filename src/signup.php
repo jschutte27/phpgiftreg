@@ -53,8 +53,9 @@ if (isset($_POST["action"]) && $_POST["action"] == "signup") {
 				if ($stmt->fetch()) {
 					$error = "The username '" . $username . "' is already taken. Please choose another.";
 				} else {
-					// generate a password and insert the row.
-					[$pwd, $hash] = generatePassword($opt);
+					// Store a random password nobody knows; the user chooses
+					// their own via the set-password link once approved.
+					[, $hash] = generatePassword($opt);
 
 					$stmt = $smarty->dbh()->prepare("INSERT INTO {$opt["table_prefix"]}users(username,fullname,password,email,approved,initialfamilyid) VALUES(?, ?, ?, ?, ?, ?)");
 					$stmt->bindParam(1, $username, PDO::PARAM_STR);
@@ -83,32 +84,32 @@ if (isset($_POST["action"]) && $_POST["action"] == "signup") {
 					}
 						$success_message = "Your account has been created and is pending administrator approval. You will receive an email when your account is approved.";
 					} else {
-						// we don't require approval, so immediately send them their initial password.
+						// we don't require approval, so immediately send them a link
+						// to choose their password.
 						// also, join them up to their initial family (if requested).
-						if ($familyid != null) {
-							$stmt = $smarty->dbh()->prepare("SELECT userid FROM {$opt["table_prefix"]}users WHERE username = ?");
-							$stmt->bindParam(1, $username, PDO::PARAM_STR);
+						$stmt = $smarty->dbh()->prepare("SELECT userid FROM {$opt["table_prefix"]}users WHERE username = ?");
+						$stmt->bindParam(1, $username, PDO::PARAM_STR);
+						$stmt->execute();
+						$newUserid = ($row = $stmt->fetch()) ? (int) $row["userid"] : null;
+
+						if ($familyid != null && $newUserid !== null) {
+							$stmt = $smarty->dbh()->prepare("INSERT INTO {$opt["table_prefix"]}memberships(userid,familyid) VALUES(?, ?)");
+							$stmt->bindParam(1, $newUserid, PDO::PARAM_INT);
+							$stmt->bindParam(2, $familyid, PDO::PARAM_INT);
 							$stmt->execute();
-							if ($row = $stmt->fetch()) {
-								$userid = $row["userid"];
-						
-								$stmt = $smarty->dbh()->prepare("INSERT INTO {$opt["table_prefix"]}memberships(userid,familyid) VALUES(?, ?)");
-								$stmt->bindParam(1, $userid, PDO::PARAM_INT);
-								$stmt->bindParam(2, $familyid, PDO::PARAM_INT);
-								$stmt->execute();
-							}
 						}
 
 						require_once(dirname(__FILE__) . "/includes/MailService.class.php");
 						$mailService = new MailService($opt);
-						
-						$emailBody = "Your Gift Registry account was created.\r\n" . 
-							"Your username is " . sanitizeOutput($username) . " and your password is " . sanitizeOutput($pwd) . ".";
+
+						$link = $newUserid !== null ? createPasswordLink($smarty->dbh(), $opt, $newUserid, NEW_ACCOUNT_LINK_HOURS) : null;
+						$emailBody = newAccountEmailBody("Your Gift Registry account was created.", $username, $link, $opt);
 						$emailSubject = "Gift Registry account created";
-						
+
 						if (!$mailService->send($email, $emailSubject, $emailBody)) {
 							error_log("Failed to send welcome email to: " . $email);
-						}						$success_message = "Your account has been created successfully! Check your email for login credentials.";
+						}
+						$success_message = "Your account has been created successfully! Check your email for a link to choose your password.";
 					}
 				}
 			} catch (PDOException $e) {

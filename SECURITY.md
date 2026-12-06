@@ -35,6 +35,7 @@ requireCSRF();   // 403 unless POST with a valid token
 ### 4. Authentication and Password Reset
 - Passwords are hashed with bcrypt. The minimum length (`MIN_PASSWORD_LENGTH`) is enforced at setup, on profile change and on reset.
 - Reset links contain a random 64-character token, expire after 24 hours and can be used once. The admin "reset password" action always e-mails the address on file.
+- Passwords are never sent by e-mail. When an account becomes usable (approved, self sign-up without approval, or added by an admin), the e-mail contains the username and a single-use link to choose a password, valid for 7 days (`createPasswordLink()` in `includes/funcLib.php`).
 - **Links in e-mails are built only from `BASE_URL`**, never from the request's `Host` / `X-Forwarded-Host` headers (which an attacker could use to send a victim's reset link to their own site). If `BASE_URL` is unset, password resets are refused.
 - Google sign-in sends a random, single-use `state` value and the callback rejects a missing or wrong one (login CSRF). Accounts are linked or created by e-mail only if Google reports the address as verified.
 
