@@ -64,10 +64,10 @@ Foundation, Inc., 59 Temple Place, Suite 330, Boston, MA  02111-1307  USA
 						<tbody>
 							{foreach from=$shoplist item=row}
 								<tr>
-									<td>{$row.rendered}</td>
-									<td>{$row.source|escape:'htmlall'}</td>
-									<td>{$row.description|escape:'htmlall'}</td>
-									<td>{$row.category|escape:'htmlall'}</td>
+									<td>{$row.rendered nofilter}</td>
+									<td>{$row.source}</td>
+									<td>{$row.description}</td>
+									<td>{$row.category}</td>
 									<td>{$row.price}</td>
 								</tr>
 							{/foreach}

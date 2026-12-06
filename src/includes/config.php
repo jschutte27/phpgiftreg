@@ -13,12 +13,27 @@
 // along with this program; if not, write to the Free Software
 // Foundation, Inc., 59 Temple Place, Suite 330, Boston, MA  02111-1307  USA
 
+/* The application version, shown in the login page footer. Bump this (and
+	add an entry to SECURITY.md / a sql/ migration if the schema changes) when
+	releasing. */
+if (!defined('GIFTREG_VERSION')) {
+	define('GIFTREG_VERSION', '2.3.0');
+}
+
 function getGlobalOptions() {
 	return array(
 		/* The PDO connection string.
 			http://www.php.net/manual/en/pdo.connections.php
 		*/
 		"pdo_connection_string" => $_ENV['DB_CONNECTION_STRING'] ?? "mysql:host=mysql;dbname=giftreg",
+
+		/* The public URL of this installation, e.g. "https://gifts.example.com" or
+			"https://example.com/giftreg" (no trailing slash needed).
+			REQUIRED for any e-mail that contains a link (password resets, new
+			account notices): those links are never built from the request's Host
+			headers, because an attacker can forge them.
+		*/
+		"base_url" => $_ENV['BASE_URL'] ?? "",
 
 		/* The database username and password. */
 		"pdo_username" => $_ENV['DB_USERNAME'] ?? "giftreg",

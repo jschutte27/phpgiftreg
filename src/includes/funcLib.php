@@ -13,7 +13,51 @@
 // along with this program; if not, write to the Free Software
 // Foundation, Inc., 59 Temple Place, Suite 330, Boston, MA  02111-1307  USA
 
+require_once(dirname(__FILE__) . "/config.php");
+
+/**
+ * Whether the site is being served over HTTPS, for the session cookie's
+ * Secure flag and HSTS.
+ *
+ * BASE_URL is authoritative when set: an https:// BASE_URL means the cookie is
+ * always Secure, even behind a reverse proxy that terminates TLS (where PHP
+ * itself only sees plain HTTP). Without BASE_URL, fall back to what the
+ * request reports. (X-Forwarded-Proto can be forged, but forging it only makes
+ * the forger's own cookie stricter.)
+ */
+function isHttpsRequest() {
+	$base = getConfiguredBaseUrl();
+	if ($base != "") {
+		return stripos($base, "https://") === 0;
+	}
+	if (!empty($_SERVER['HTTPS']) && strtolower($_SERVER['HTTPS']) !== 'off') {
+		return true;
+	}
+	return strtolower($_SERVER['HTTP_X_FORWARDED_PROTO'] ?? '') === 'https';
+}
+
+/**
+ * The configured public base URL of the application (BASE_URL), without a
+ * trailing slash, or "" if it hasn't been configured.
+ */
+function getConfiguredBaseUrl() {
+	$opt = getGlobalOptions();
+	return rtrim($opt["base_url"] ?? "", "/");
+}
+
+/**
+ * Build an absolute URL for redirects within the app.
+ *
+ * Uses BASE_URL when configured. Otherwise falls back to deriving the host from
+ * the request, which is fine for redirecting the requester back to themselves
+ * but must never be used for links sent to other people (see getEmailUrl()).
+ */
 function getFullPath($url) {
+	$base = getConfiguredBaseUrl();
+	if ($base != "") {
+		return $base . "/" . $url;
+	}
+
 	// Check for X-Forwarded-Proto header (indicates HTTPS behind reverse proxy)
 	$scheme = "http://";
 	if (!empty($_SERVER['HTTP_X_FORWARDED_PROTO'])) {
@@ -37,6 +81,24 @@ function getFullPath($url) {
 }
 
 /**
+ * Build an absolute URL to put in an e-mail (password reset links, etc.).
+ *
+ * Only BASE_URL is trusted here: the Host and X-Forwarded-Host headers are
+ * attacker-controlled, so deriving the link from them would let anyone get a
+ * victim's reset token e-mailed to them pointing at the attacker's site.
+ *
+ * @return string|null The URL, or null if BASE_URL isn't configured.
+ */
+function getEmailUrl($url) {
+	$base = getConfiguredBaseUrl();
+	if ($base == "") {
+		error_log("BASE_URL is not configured; refusing to build an e-mail link from request headers.");
+		return null;
+	}
+	return $base . "/" . $url;
+}
+
+/**
  * Start a secure session with proper configuration
  * This ensures all pages use the same session settings
  */
@@ -45,6 +107,27 @@ function startSecureSession($opt = null) {
 	if (session_status() === PHP_SESSION_NONE) {
 		configureSecureSession($opt);
 		session_start();
+	}
+	enforceSessionTimeout($opt);
+}
+
+/**
+ * Log the user out once SESSION_TIMEOUT seconds have passed since login.
+ * The cookie lifetime alone isn't enough: a client can keep presenting an
+ * old session cookie, so the limit has to be checked on the server.
+ * @param array $opt Configuration options array
+ */
+function enforceSessionTimeout($opt = null) {
+	$sessionTimeout = 3600;
+	if ($opt && isset($opt['session_timeout'])) {
+		$sessionTimeout = (int)$opt['session_timeout'];
+	}
+	if ($sessionTimeout <= 0 || !isset($_SESSION['userid'])) {
+		return;
+	}
+	if (!isset($_SESSION['login_time']) || time() - $_SESSION['login_time'] > $sessionTimeout) {
+		$_SESSION = array();
+		session_regenerate_id(true);
 	}
 }
 
@@ -203,7 +286,7 @@ function generatePassword($opt) {
 
 function formatPrice($price, $opt) {
 	if ($price == 0.0 && $opt["hide_zero_price"])
-		return "&nbsp;";
+		return "";
 	else
 		return $opt["currency_symbol"] . number_format($price,2,".",",");
 }
@@ -237,76 +320,79 @@ function fixForJavaScript($s) {
 	return $s;
 }
 
-/**
- * Generate a CSRF token and store it in the session
- * @return string The generated CSRF token
+/*
+ * CSRF protection uses one random token per session (the OWASP "synchronizer
+ * token" pattern). It is not rotated on every use, so several open tabs/forms
+ * keep working; it is discarded at login and logout along with the session.
  */
-function generateCSRFToken() {
-	if (session_status() == PHP_SESSION_NONE) {
-		session_start();
-	}
-	
-	$token = bin2hex(random_bytes(32));
-	$_SESSION['csrf_token'] = $token;
-	$_SESSION['csrf_token_time'] = time();
-	
-	return $token;
-}
 
 /**
- * Validate a CSRF token against the one stored in session
- * @param string $token The token to validate
- * @param int $maxAge Maximum age of token in seconds (default: 3600)
- * @return bool True if token is valid, false otherwise
- */
-function validateCSRFToken($token, $maxAge = 3600) {
-	if (session_status() == PHP_SESSION_NONE) {
-		session_start();
-	}
-	
-	// Check if token exists in session
-	if (!isset($_SESSION['csrf_token']) || !isset($_SESSION['csrf_token_time'])) {
-		return false;
-	}
-	
-	// Check token age
-	if (time() - $_SESSION['csrf_token_time'] > $maxAge) {
-		unset($_SESSION['csrf_token']);
-		unset($_SESSION['csrf_token_time']);
-		return false;
-	}
-	
-	// Use hash_equals to prevent timing attacks
-	$isValid = hash_equals($_SESSION['csrf_token'], $token);
-	
-	// Regenerate token after successful validation (one-time use)
-	if ($isValid) {
-		unset($_SESSION['csrf_token']);
-		unset($_SESSION['csrf_token_time']);
-	}
-	
-	return $isValid;
-}
-
-/**
- * Get the current CSRF token, generating one if it doesn't exist
+ * Get the session's CSRF token, generating one if it doesn't exist yet.
  * @return string The CSRF token
  */
 function getCSRFToken() {
 	if (session_status() == PHP_SESSION_NONE) {
 		session_start();
 	}
-	
-	if (!isset($_SESSION['csrf_token']) || !isset($_SESSION['csrf_token_time'])) {
-		return generateCSRFToken();
+
+	if (empty($_SESSION['csrf_token'])) {
+		$_SESSION['csrf_token'] = bin2hex(random_bytes(32));
 	}
-	
-	// Check if token is expired
-	if (time() - $_SESSION['csrf_token_time'] > 3600) {
-		return generateCSRFToken();
-	}
-	
+
 	return $_SESSION['csrf_token'];
+}
+
+/**
+ * Validate a submitted CSRF token against the session's token.
+ * @param mixed $token The submitted token
+ * @return bool True if the token is valid
+ */
+function validateCSRFToken($token) {
+	if (session_status() == PHP_SESSION_NONE) {
+		session_start();
+	}
+
+	if (empty($_SESSION['csrf_token']) || !is_string($token)) {
+		return false;
+	}
+
+	return hash_equals($_SESSION['csrf_token'], $token);
+}
+
+/**
+ * Stop the request unless it is a POST carrying a valid CSRF token.
+ * Call this before performing any action that changes data.
+ */
+function requireCSRF() {
+	if ($_SERVER['REQUEST_METHOD'] !== 'POST' || !validateCSRFToken($_POST['csrf_token'] ?? null)) {
+		http_response_code(403);
+		die("Invalid request. Please go back, reload the page and try again.");
+	}
+}
+
+/**
+ * Resolve the action and parameters for a page that mixes read-only views
+ * (GET) with data changes (POST).
+ *
+ * A POST must carry a valid CSRF token and its parameters come from $_POST.
+ * A GET may only use one of the read-only actions, so a link on another site
+ * can never trigger a change.
+ *
+ * @param array $readOnlyActions Actions that are allowed via GET.
+ * @return array [$action, $input] where $input is $_POST or $_GET.
+ */
+function getActionRequest(array $readOnlyActions = ["", "edit"]) {
+	if ($_SERVER['REQUEST_METHOD'] === 'POST') {
+		requireCSRF();
+		return [$_POST["action"] ?? "", $_POST];
+	}
+
+	$action = $_GET["action"] ?? "";
+	if (!in_array($action, $readOnlyActions, true)) {
+		http_response_code(405);
+		die("That action must be submitted from the application's own pages.");
+	}
+	return [$action, $_GET];
 }
 
 /**
@@ -343,7 +429,7 @@ function configureSecureSession($opt = null) {
 	// Configure secure session settings
 	ini_set('session.cookie_httponly', 1);
 	ini_set('session.use_only_cookies', 1);
-	ini_set('session.cookie_secure', isset($_SERVER['HTTPS']) && $_SERVER['HTTPS'] === 'on');
+	ini_set('session.cookie_secure', isHttpsRequest() ? 1 : 0);
 	ini_set('session.cookie_samesite', 'Lax');
 	
 	// Set session cookie parameters
@@ -351,13 +437,10 @@ function configureSecureSession($opt = null) {
 		'lifetime' => $sessionTimeout,
 		'path' => '/',
 		'domain' => '', // Let PHP handle domain automatically
-		'secure' => isset($_SERVER['HTTPS']) && $_SERVER['HTTPS'] === 'on',
+		'secure' => isHttpsRequest(),
 		'httponly' => true,
 		'samesite' => 'Lax'
 	];
-	
-	// Debug: Log session configuration
-	error_log("Session config: HTTP_HOST=" . $_SERVER['HTTP_HOST'] . ", secure=" . ($cookieParams['secure'] ? 'true' : 'false') . ", lifetime=" . $cookieParams['lifetime']);
 	
 	session_set_cookie_params(lifetime_or_options: $cookieParams);
 }
@@ -443,8 +526,11 @@ function validatePassword($password, $opt) {
 		$result['error'] = "Password must be at least {$minLength} characters long.";
 		return $result;
 	}
-	
+
 	$result['valid'] = true;
 	return $result;
 }
+
+// Security headers (and auth helpers) for every page that loads funcLib.
+require_once(dirname(__FILE__) . "/security.php");
 ?>

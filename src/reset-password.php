@@ -54,11 +54,12 @@ try {
 		$password = isset($_POST["password"]) ? $_POST["password"] : "";
 		$passwordConfirm = isset($_POST["password_confirm"]) ? $_POST["password_confirm"] : "";
 		
-		// Validate password
+		// Validate password (validatePassword returns ['valid' => bool, 'error' => string])
+		$passwordValidation = validatePassword($password, $opt);
 		if (empty($password)) {
 			$error = "Password is required.";
-		} else if (!validatePassword($password, $opt)) {
-			$error = "Password must be at least " . $opt["min_password_length"] . " characters long.";
+		} else if (!$passwordValidation['valid']) {
+			$error = $passwordValidation['error'];
 		} else if ($password !== $passwordConfirm) {
 			$error = "Passwords do not match.";
 		}

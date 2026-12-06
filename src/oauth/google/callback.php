@@ -44,6 +44,14 @@ try {
     
     // Handle OAuth callback
     if (isset($_GET['code'])) {
+        // The state must match the one this browser's session sent to Google;
+        // otherwise this callback wasn't started by this user (login CSRF).
+        if (!GoogleOAuth::isValidState($_GET['state'] ?? null)) {
+            $baseUrl = (isset($_SERVER['HTTPS']) && $_SERVER['HTTPS'] === 'on' ? "https://" : "http://") . $_SERVER['HTTP_HOST'];
+            header("Location: " . $baseUrl . "/login.php?error=invalid_request");
+            exit;
+        }
+
         $userInfo = $googleOAuth->handleCallback($_GET['code']);
         
         // Find or create user
@@ -56,18 +64,12 @@ try {
             $_SESSION['admin'] = $user['admin'];
             $_SESSION['login_time'] = time();
             $_SESSION['oauth_login'] = true;
-            
-            // Debug: Log session creation
-            error_log("OAuth Callback: Session created for user '" . $user['fullname'] . "'");
-            error_log("OAuth Callback: Session ID before regeneration: " . session_id());
-            error_log("OAuth Callback: Session data before regeneration: " . print_r($_SESSION, true));
+            unset($_SESSION['csrf_token']); // issue a fresh CSRF token for the new login
+
             
             // Regenerate session ID for security (prevents session fixation attacks)
             session_regenerate_id(true);
             
-            // Debug: Log session after regeneration
-            error_log("OAuth Callback: Session ID after regeneration: " . session_id());
-            error_log("OAuth Callback: Session data after regeneration: " . print_r($_SESSION, true));
             
             // Build proper redirect URL to root directory
             $baseUrl = (isset($_SERVER['HTTPS']) && $_SERVER['HTTPS'] === 'on' ? "https://" : "http://") . $_SERVER['HTTP_HOST'];

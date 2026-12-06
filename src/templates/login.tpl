@@ -59,7 +59,7 @@ Foundation, Inc., 59 Temple Place, Suite 330, Boston, MA  02111-1307  USA
 		<form name="loginform" id="loginform" method="post" action="login.php" class="well form-horizontal">
 			<fieldset>
 				{if isset($login_error)}
-					<div class="alert alert-error">Bad login.</div>
+					<div class="alert alert-error">{$login_error}</div>
 				{/if}
 				{if isset($oauth_error) && $oauth_error}
 					<div class="alert alert-error">{$oauth_error}</div>
@@ -111,7 +111,7 @@ Foundation, Inc., 59 Temple Place, Suite 330, Boston, MA  02111-1307  USA
 		</div>
 		<div class="row">
 			<div class="span8 offset2" style="text-align: right;">
-				<a href="https://github.com/generalpf/phpgiftreg">PHP Gift Registry version 2.2.0</a>
+				<a href="https://github.com/generalpf/phpgiftreg">PHP Gift Registry version {$app_version}</a>
 			</div>
 		</div>
 	</div>

@@ -64,7 +64,7 @@ Foundation, Inc., 59 Temple Place, Suite 330, Boston, MA  02111-1307  USA
 		<div class="row">
 			<div class="span12">
 				<div class="alert alert-success">
-					<p>{$message|escape:'htmlall'}</p>
+					<p>{$message}</p>
 					<p>Click <a href="login.php">here</a> to login.</p>
 				</div>
 			</div>
@@ -73,7 +73,7 @@ Foundation, Inc., 59 Temple Place, Suite 330, Boston, MA  02111-1307  USA
 		<div class="row">
 			<div class="span12">
 				<div class="alert alert-error">
-					<p>{$error|escape:'htmlall'}</p>
+					<p>{$error}</p>
 					<p>Click <a href="forgot.php">here</a> to request a new password reset link.</p>
 				</div>
 			</div>
@@ -81,11 +81,11 @@ Foundation, Inc., 59 Temple Place, Suite 330, Boston, MA  02111-1307  USA
 	{elseif $tokenValid}
 		<div class="row">
 			<div class="span12">
-				<form name="resetform" id="resetform" method="post" action="reset-password.php?token={$token|escape:'htmlall'}" class="well form-horizontal">	
+				<form name="resetform" id="resetform" method="post" action="reset-password.php?token={$token}" class="well form-horizontal">	
 					<input type="hidden" name="action" value="reset">
 					<fieldset>
 						<legend>Set New Password</legend>
-						<p>Username: <strong>{$username|escape:'htmlall'}</strong></p>
+						<p>Username: <strong>{$username}</strong></p>
 						
 						<div class="control-group">
 							<label class="control-label" for="password">New Password</label>

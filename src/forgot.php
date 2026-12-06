@@ -26,6 +26,32 @@ $mailService = new MailService($opt);
 if (isset($_POST["action"]) && $_POST["action"] == "forgot") {
 	$username = $_POST["username"];
 
+	// At most 3 reset requests per username per hour (so this form can't be
+	// used to flood someone's inbox) and 10 per client IP per hour (so one
+	// client can't mail every user or probe for valid usernames).
+	$userKey = "forgot:" . strtolower($username);
+	$ipKey = "forgot-ip:" . ($_SERVER['REMOTE_ADDR'] ?? 'unknown');
+	$limitError = null;
+	if (isRateLimited($ipKey, 10, 3600)) {
+		$limitError = "Too many password reset requests. Please wait an hour and try again.";
+		logSecurityEvent('PASSWORD_RESET_RATE_LIMITED', 'scope=ip username=' . $username, 'WARNING');
+	}
+	else if (isRateLimited($userKey, 3, 3600)) {
+		$limitError = "Too many password reset requests for this account. Please wait an hour and try again.";
+		logSecurityEvent('PASSWORD_RESET_RATE_LIMITED', 'scope=username username=' . $username, 'WARNING');
+	}
+	else {
+		recordRateLimitAttempt($ipKey, 3600);
+		recordRateLimitAttempt($userKey, 3600);
+	}
+	if ($limitError !== null) {
+		$smarty->assign('error', $limitError);
+		$smarty->assign('action', $_POST["action"]);
+		$smarty->assign('username', $username);
+		$smarty->display('forgot.tpl');
+		exit;
+	}
+
 	try {
 		// make sure that username is valid 
 		$stmt = $smarty->dbh()->prepare("SELECT userid, email FROM {$opt["table_prefix"]}users WHERE username = ?");
@@ -39,6 +65,8 @@ if (isset($_POST["action"]) && $_POST["action"] == "forgot") {
 			if ($email == "")
 				// User exists but has no email address configured
 				$error = "The username '" . $username . "' does not have an e-mail address, so the password reset request could not be sent.";
+			else if (getEmailUrl("") === null)
+				$error = "Password reset is not available because the site's BASE_URL is not configured. Please contact an administrator.";
 			else {
 				// Generate a unique token (64 character hex string)
 				$token = bin2hex(random_bytes(32));
@@ -54,7 +82,7 @@ if (isset($_POST["action"]) && $_POST["action"] == "forgot") {
 				$stmt->execute();
 				
 				// Send email with reset link
-				$resetLink = getFullPath("reset-password.php?token=" . urlencode($token));
+				$resetLink = getEmailUrl("reset-password.php?token=" . urlencode($token));
 				$message = "You requested a password reset for your Gift Registry account.\r\n\r\n" . 
 					"Click the link below to set a new password:\r\n" .
 					$resetLink . "\r\n\r\n" .

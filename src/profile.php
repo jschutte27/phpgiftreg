@@ -34,6 +34,7 @@ else {
 
 $action = "";
 if (!empty($_POST["action"])) {
+	requireCSRF();
 	$action = $_POST["action"]; // Get the requested action from POST data
 
 	// --- Handle Change Password Action ---

@@ -54,9 +54,14 @@ if (isset($_REQUEST["itemid"]) && $_REQUEST["itemid"] != "") {
 }
 
 $action = "";
-// Handle GET requests to load the form (for add/edit actions)
+// GET only loads the add/edit form; everything that changes data must be a
+// CSRF-protected POST (handled below).
 if ($_SERVER['REQUEST_METHOD'] === 'GET' && !empty($_GET["action"])) {
 	$action = $_GET["action"];
+	if ($action != "add" && $action != "edit") {
+		http_response_code(405);
+		die("That action must be submitted from the application's own pages.");
+	}
 }
 // Handle POST requests for item modifications (secure)
 if ($_SERVER['REQUEST_METHOD'] === 'POST' && !empty($_POST["action"])) {
@@ -87,7 +92,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && !empty($_POST["action"])) {
 		}
 		if ($price == "" || !preg_match("/^\d*(\.\d{2})?$/i",$price)) {
 			$haserror = true;
-			$price_error = "Price format is not valid.<br />Price is required and must be a number, either accurate or approximate.<br />Do not enter the currency symbol.";
+			$price_error = "Price format is not valid. Price is required and must be a number, either accurate or approximate. Do not enter the currency symbol.";
 		}
 		if ($source == "") {
 			$haserror = true;
@@ -95,7 +100,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && !empty($_POST["action"])) {
 		}
 		if ($url != "" && !preg_match("/^http(s)?:\/\/([^\/]+)/i",$url)) {
 			$haserror = true;
-			$url_error = "A well-formed URL is required in the format <i>http://www.somesite.net/somedir/somefile.html</i>.";
+			$url_error = "A well-formed URL is required in the format http://www.somesite.net/somedir/somefile.html.";
 		}
 		if ($ranking == "") {
 			$haserror = true;
@@ -221,13 +226,13 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && !empty($_POST["action"])) {
 		}
 	}
 	// --- Handle Unknown Action ---
-	else {
+	else if ($action != "delete") {
 		echo "Unknown verb.";
 		exit;
 	}
 }
 
-// --- Handle Delete Item Action (GET request) ---
+// --- Handle Delete Item Action (only reachable via the CSRF-checked POST above) ---
 if ($action == "delete" && isset($_REQUEST["itemid"])) {
 	try {
 		$itemid = (int) $_REQUEST["itemid"];

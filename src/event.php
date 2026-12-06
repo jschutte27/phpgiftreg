@@ -32,8 +32,11 @@ if (!empty($_GET["message"])) {
     $message = $_GET["message"];
 }
 
-if (isset($_GET["eventid"])) {
-	$eventid = $_GET["eventid"];
+// Changes arrive as CSRF-protected POSTs; GET only lists events or shows the edit form.
+[$action, $input] = getActionRequest();
+
+if (isset($input["eventid"])) {
+	$eventid = $input["eventid"];
 }
 
 // for security, let's make sure that if an eventid was passed in, it belongs
@@ -59,19 +62,18 @@ if (isset($eventid)) {
 	}
 }
 
-$action = isset($_GET["action"]) ? $_GET["action"] : "";
 
 if ($action == "insert" || $action == "update") {
 	/* validate the data. */
-	$description = isset($_GET["description"]) ? trim($_GET["description"]) : "";
+	$description = isset($input["description"]) ? trim($input["description"]) : "";
 	try {
-		$eventdate = isset($_GET["eventdate"]) ? new DateTime($_GET["eventdate"]) : FALSE;
+		$eventdate = isset($input["eventdate"]) ? new DateTime($input["eventdate"]) : FALSE;
 	}
 	catch (Exception $e) {
 		$eventdate = FALSE;
 	}
-	$recurring = (isset($_GET["recurring"]) && strtoupper($_GET["recurring"]) == "ON" ? 1 : 0);
-	$systemevent = (isset($_GET["systemevent"]) && strtoupper($_GET["systemevent"]) == "ON" ? 1 : 0);
+	$recurring = (isset($input["recurring"]) && strtoupper($input["recurring"]) == "ON" ? 1 : 0);
+	$systemevent = (isset($input["systemevent"]) && strtoupper($input["systemevent"]) == "ON" ? 1 : 0);
 		
 	$haserror = false;
 	if ($description == "") {

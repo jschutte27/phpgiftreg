@@ -51,7 +51,7 @@ if (isset($_POST["action"]) && $_POST["action"] == "signup") {
 				$stmt->bindParam(1, $username, PDO::PARAM_STR);
 				$stmt->execute();
 				if ($stmt->fetch()) {
-					$error = "The username '" . sanitizeOutput($username) . "' is already taken. Please choose another.";
+					$error = "The username '" . $username . "' is already taken. Please choose another.";
 				} else {
 					// generate a password and insert the row.
 					[$pwd, $hash] = generatePassword($opt);
@@ -138,9 +138,9 @@ try {
 }
 
 $smarty->assign('families', $families);
-$smarty->assign('username', isset($username) ? sanitizeOutput($username) : '');
-$smarty->assign('fullname', isset($fullname) ? sanitizeOutput($fullname) : '');
-$smarty->assign('email', isset($email) ? sanitizeOutput($email) : '');
+$smarty->assign('username', isset($username) ? $username : '');
+$smarty->assign('fullname', isset($fullname) ? $fullname : '');
+$smarty->assign('email', isset($email) ? $email : '');
 $smarty->assign('familyid', isset($familyid) ? $familyid : '');
 $smarty->assign('familycount', count($families));
 $smarty->assign('action', $_POST["action"] ?? '');
