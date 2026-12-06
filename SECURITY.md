@@ -123,6 +123,8 @@ Set `TRUSTED_PROXIES` to the address Apache sees for the proxy (e.g. the `cloudf
 
 ## Version History
 
+See [CHANGELOG.md](CHANGELOG.md) for the full list of changes and upgrade notes for each release.
+
 - **v2.3.0**: Security hardening
   - Smarty 5 via Composer with automatic output escaping (fixes stored XSS)
   - CSRF tokens and POST-only for every state-changing action
