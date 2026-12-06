@@ -1,9 +1,14 @@
-FROM php:8.2-apache
+FROM php:8.6-apache
 
 RUN apt-get update && apt-get install -y unzip
 
 # Install PHP extensions
 RUN docker-php-ext-install pdo pdo_mysql
+
+# Production PHP settings (errors logged, not shown to visitors), plus the
+# app's own overrides
+RUN cp "$PHP_INI_DIR/php.ini-production" "$PHP_INI_DIR/php.ini"
+COPY docker/php-giftreg.ini "$PHP_INI_DIR/conf.d/zz-giftreg.ini"
 
 # Install Composer
 COPY --from=composer:latest /usr/bin/composer /usr/bin/composer
