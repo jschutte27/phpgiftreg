@@ -49,18 +49,18 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 	try {
 		// --- Handle Approve User Action ---
 		if ($action == "approve") {
-			[$pwd, $hash] = generatePassword($opt); // Generate a temporary password for the user
 			if (!empty($_POST["familyid"])) {
 				$stmt = $smarty->dbh()->prepare("INSERT INTO {$opt["table_prefix"]}memberships(userid,familyid) VALUES(?, ?)"); // Add user to the initial family
 				$stmt->bindValue(1, (int) $_POST["userid"], PDO::PARAM_INT);
 				$stmt->bindValue(2, (int) $_POST["familyid"], PDO::PARAM_INT);
 				$stmt->execute();
 			}
-			$stmt = $smarty->dbh()->prepare("UPDATE {$opt["table_prefix"]}users SET approved = 1, password = ? WHERE userid = ?");
-			$stmt->bindParam(1, $hash, PDO::PARAM_STR);
-			$stmt->bindValue(2, (int) $_POST["userid"], PDO::PARAM_INT);
+			// The account keeps the random, never-disclosed password from
+			// signup; the user chooses their own via the e-mailed link.
+			$stmt = $smarty->dbh()->prepare("UPDATE {$opt["table_prefix"]}users SET approved = 1 WHERE userid = ?");
+			$stmt->bindValue(1, (int) $_POST["userid"], PDO::PARAM_INT);
 			$stmt->execute();
-			
+
 			// send the e-mails
 			$stmt = $smarty->dbh()->prepare("SELECT username, email FROM {$opt["table_prefix"]}users WHERE userid = ?"); // Fetch user details for email
 			$stmt->bindValue(1, (int) $_POST["userid"], PDO::PARAM_INT);
@@ -68,9 +68,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 			if ($row = $stmt->fetch()) {
 				require_once(dirname(__FILE__) . "/includes/MailService.class.php");
 				$mailService = new MailService($opt);
-				
-				$emailBody = "Your Gift Registry application was approved by " . sanitizeOutput($_SESSION["fullname"]) . ".\r\n" . 
-					"Your username is " . sanitizeOutput($row["username"]) . " and your password is " . sanitizeOutput($pwd) . ".";
+
+				$link = createPasswordLink($smarty->dbh(), $opt, (int) $_POST["userid"], NEW_ACCOUNT_LINK_HOURS);
+				$emailBody = newAccountEmailBody(
+					"Your Gift Registry application was approved by " . $_SESSION["fullname"] . ".",
+					$row["username"], $link, $opt);
 				$emailSubject = "Gift Registry application approved";
 				
 				if (!$mailService->send($row["email"], $emailSubject, $emailBody)) {
